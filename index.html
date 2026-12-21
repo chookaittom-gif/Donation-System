@@ -75,16 +75,89 @@
       </div>
     </section>
 
+    <!-- ========== PUBLIC PROJECT LIST SECTION (/) ========== -->
+    <section id="projectListSection" class="page-section content-hidden">
+        <nav class="public-nav">
+            <div class="nav-container">
+                <a href="javascript:navigateToProjectList()" class="nav-brand">
+                    <span style="font-size: 1.5rem;">🎁</span>
+                    <span>ระบบบริจาคออนไลน์</span>
+                </a>
+                <div class="nav-actions">
+                    <div id="projectListAuthLoggedOut" class="nav-auth-group">
+                        <a href="#admin" class="nav-admin-btn" title="เข้าสู่ระบบเจ้าหน้าที่">
+                            <svg class="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                                <circle cx="12" cy="7" r="4"></circle>
+                            </svg>
+                            <span class="nav-btn-text">เข้าสู่ระบบ</span>
+                        </a>
+                    </div>
+                    <div id="projectListAuthLoggedIn" class="nav-auth-group" style="display: none;">
+                        <a href="#admin" class="nav-admin-btn nav-admin-active" title="จัดการระบบ">
+                            <svg class="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <rect x="3" y="3" width="7" height="7"></rect>
+                                <rect x="14" y="3" width="7" height="7"></rect>
+                                <rect x="14" y="14" width="7" height="7"></rect>
+                                <rect x="3" y="14" width="7" height="7"></rect>
+                            </svg>
+                            <span class="nav-btn-text">จัดการระบบ</span>
+                        </a>
+                        <button type="button" onclick="logout()" class="nav-logout-btn" title="ออกจากระบบ">
+                            <svg class="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+                                <polyline points="16 17 21 12 16 7"></polyline>
+                                <line x1="21" y1="12" x2="9" y2="12"></line>
+                            </svg>
+                            <span class="nav-btn-text">ออก</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </nav>
+
+        <section class="project-list-hero">
+            <div class="container">
+                <span class="hero-badge">🎓 มหาวิทยาลัยสวนดุสิต ศูนย์การศึกษาลำปาง</span>
+                <h1 class="project-list-title">โครงการบริจาคออนไลน์</h1>
+                <p class="project-list-subtitle">เลือกโครงการที่ท่านต้องการร่วมสนับสนุนเพื่อการศึกษาและกิจกรรมสาธารณประโยชน์</p>
+            </div>
+        </section>
+
+        <section class="container project-list-container">
+            <div id="publicProjectsGrid" class="projects-grid">
+                <div class="empty-state" style="grid-column: 1 / -1;">
+                    <div class="empty-icon">⏳</div>
+                    <div class="empty-title">กำลังโหลดรายการโครงการ...</div>
+                </div>
+            </div>
+        </section>
+
+        <footer class="public-footer simple-footer">
+            <div class="container">
+                <div class="footer-system-info">
+                    <div>SDU Lampang Online Donation System (Version 2.0.0)</div>
+                    <div>© 2026 มหาวิทยาลัยสวนดุสิต ศูนย์การศึกษาลำปาง | พัฒนาโดย ชูเกียรติ กุศลสถิตย์</div>
+                </div>
+            </div>
+        </footer>
+    </section>
+
     <!-- ========== PUBLIC SECTION ========== -->
-    <section id="publicSection" class="page-section active content-hidden">
+    <section id="publicSection" class="page-section content-hidden">
 
         <!-- Public Navigation -->
         <nav class="public-nav">
             <div class="nav-container">
-                <a href="#" class="nav-brand">
-                    <span style="font-size: 1.5rem;">🎁</span>
-                    <span class="project-name">โครงการบริจาค</span>
-                </a>
+                <div class="nav-left-group">
+                    <button type="button" class="nav-back-projects-btn" onclick="navigateToProjectList()" title="กลับหน้ารายการโครงการทั้งหมด">
+                        ← โครงการทั้งหมด
+                    </button>
+                    <a href="javascript:void(0)" class="nav-brand">
+                        <span style="font-size: 1.5rem;">🎁</span>
+                        <span class="project-name">โครงการบริจาค</span>
+                    </a>
+                </div>
 
                 <ul class="nav-links">
                     <!-- <li><a href="#" class="active">หน้าหลัก</a></li> -->
@@ -540,9 +613,17 @@
                             D</div>
                         <div>
                             <div class="sidebar-brand-text">Admin Panel</div>
-                            <div class="sidebar-brand-sub">กิจกรรมปี 2569</div>
+                            <div class="sidebar-brand-sub" id="adminActiveProjectLabel">กำลังโหลดโครงการ...</div>
                         </div>
                     </div>
+                </div>
+
+                <!-- Admin Project Switcher -->
+                <div class="admin-project-switcher">
+                    <label for="adminProjectSwitcher" class="project-switcher-label">📂 โครงการที่กำลังจัดการ</label>
+                    <select id="adminProjectSwitcher" class="form-control project-switcher-select" onchange="switchAdminProject(this.value)" aria-label="เลือกโครงการที่ต้องการจัดการ">
+                        <option value="">กำลังโหลดโครงการ...</option>
+                    </select>
                 </div>
 
                 <nav class="sidebar-menu">
@@ -561,6 +642,10 @@
                     <a href="javascript:navigateAdmin('donors')" class="menu-item" data-page="donors">
                         <span class="menu-icon">👥</span>
                         <span>ผู้บริจาค</span>
+                    </a>
+                    <a href="javascript:navigateAdmin('projects')" class="menu-item" data-page="projects" style="display: none;" id="menuItemProjects">
+                        <span class="menu-icon">📁</span>
+                        <span>จัดการโครงการ</span>
                     </a>
                     <a href="javascript:navigateAdmin('settings')" class="menu-item" data-page="settings">
                         <span class="menu-icon">⚙️</span>
@@ -1178,6 +1263,33 @@
                     </form>
                 </div>
 
+                <!-- Projects Management Page (Admin only) -->
+                <div id="adminProjects" class="admin-page">
+                    <div class="page-header">
+                        <nav style="font-size: 0.9rem; color: var(--text-muted); margin-bottom: 8px;">
+                            หน้าหลัก / จัดการโครงการ
+                        </nav>
+                        <div class="d-flex justify-between align-center" style="flex-wrap: wrap; gap: 12px;">
+                            <div>
+                                <h1 class="page-title">จัดการโครงการ</h1>
+                                <p class="page-subtitle">สร้าง แก้ไข สลับสถานะการรับบริจาค และจัดการการแสดงผลโครงการทั้งหมด</p>
+                            </div>
+                            <div class="d-flex gap-sm" style="flex-wrap: wrap;">
+                                <button type="button" class="btn btn-secondary" id="btnMigrateMultiProject" onclick="runMultiProjectMigration()">
+                                    🔄 ย้ายข้อมูลเข้าสู่ Multi-Project
+                                </button>
+                                <button type="button" class="btn btn-primary" onclick="openProjectModal()">
+                                    ＋ สร้างโครงการใหม่
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="adminProjectsList" class="admin-projects-grid mt-lg">
+                        <!-- Projects cards will be rendered here -->
+                    </div>
+                </div>
+
                 <!-- Users Management Page -->
                 <div id="adminUsers" class="admin-page">
                     <div class="page-header">
@@ -1532,6 +1644,108 @@
         </div>
     </div>
 
+    <!-- Modal: สร้าง / แก้ไขโครงการ -->
+    <div id="projectModal" class="modal">
+        <div class="modal-header">
+            <h3 class="modal-title" id="projectModalTitle">สร้างโครงการใหม่</h3>
+            <button type="button" class="modal-close" onclick="closeModal('projectModal')">✕</button>
+        </div>
+        <div class="modal-body" style="max-height: 70vh; overflow-y: auto;">
+            <form id="projectForm" onsubmit="saveProjectModal(event)">
+                <input type="hidden" name="ProjectId" id="projectFormId">
+                <div class="form-group mb-md">
+                    <label class="form-label">ชื่อโครงการ <span class="required">*</span></label>
+                    <input type="text" class="form-control" name="ProjectName" id="projectFormName" required placeholder="เช่น โครงการบริจาคทุนการศึกษา 2569">
+                </div>
+                <div class="form-group mb-md">
+                    <label class="form-label">รายละเอียดโครงการ</label>
+                    <textarea class="form-control" name="ProjectDescription" id="projectFormDescription" rows="3" placeholder="อธิบายวัตถุประสงค์และรายละเอียดของโครงการ..."></textarea>
+                </div>
+                <div class="settings-grid mb-md">
+                    <div class="form-group">
+                        <label class="form-label">ประเภทโครงการ</label>
+                        <select class="form-control" name="ProjectType" id="projectFormType">
+                            <option value="การศึกษา & เยาวชน">การศึกษา & เยาวชน</option>
+                            <option value="สาธารณกุศล">สาธารณกุศล</option>
+                            <option value="สิ่งแวดล้อม">สิ่งแวดล้อม</option>
+                            <option value="สุขภาพ">สุขภาพ</option>
+                            <option value="อื่นๆ">อื่นๆ</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">สถานะโครงการ</label>
+                        <select class="form-control" name="EventStatus" id="projectFormEventStatus">
+                            <option value="OPEN">เปิดรับบริจาคปกติ (OPEN)</option>
+                            <option value="POST_EVENT">เปิดรับเพิ่มเติมหลังจบกิจกรรม (POST_EVENT)</option>
+                            <option value="CLOSED">ปิดรับการบริจาค (CLOSED)</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="settings-grid mb-md">
+                    <div class="form-group">
+                        <label class="form-label">เป้าหมายเงิน (บาท)</label>
+                        <input type="number" class="form-control" name="TargetAmount" id="projectFormTargetAmount" min="0" step="0.01" placeholder="0 = ไม่กำหนดเป้าหมาย">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">ยอดยกมา (บาท)</label>
+                        <input type="number" class="form-control" name="OpeningBalance" id="projectFormOpeningBalance" min="0" step="0.01" placeholder="0">
+                    </div>
+                </div>
+                <div class="settings-grid mb-md">
+                    <div class="form-group">
+                        <label class="form-label">วันเริ่มต้น</label>
+                        <input type="date" class="form-control" name="StartDate" id="projectFormStartDate">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">วันสิ้นสุด</label>
+                        <input type="date" class="form-control" name="EndDate" id="projectFormEndDate">
+                    </div>
+                </div>
+                <div class="settings-grid mb-md">
+                    <div class="form-group">
+                        <label class="form-label">รูปแบบกิจกรรม (ActivityType)</label>
+                        <select class="form-control" name="ActivityType" id="projectFormActivityType">
+                            <option value="BOTH">BOTH - Onsite และ Online</option>
+                            <option value="ONSITE">ONSITE - Onsite อย่างเดียว</option>
+                            <option value="ONLINE">ONLINE - Online อย่างเดียว</option>
+                            <option value="NONE">NONE - ไม่มีกิจกรรม</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Google Drive Folder ID (ไม่บังคับ)</label>
+                        <input type="text" class="form-control" name="DriveFolderId" id="projectFormDriveFolderId" placeholder="เว้นว่างเพื่อใช้โฟลเดอร์กลางของระบบ">
+                    </div>
+                </div>
+                <div class="form-group mb-md">
+                    <label class="form-label">ช่องทางรับบริจาคและการแสดงผล</label>
+                    <div class="d-flex gap-lg mt-xs" style="flex-wrap: wrap;">
+                        <label class="toggle-label" style="min-height: 44px; padding-right: 12px;">
+                            <input type="checkbox" name="DonationChannelOnline" id="projectFormChannelOnline" class="toggle-input" checked>
+                            <span class="toggle-switch"></span>
+                            <span>Online (สาธารณะ)</span>
+                        </label>
+                        <label class="toggle-label" style="min-height: 44px; padding-right: 12px;">
+                            <input type="checkbox" name="DonationChannelOnsite" id="projectFormChannelOnsite" class="toggle-input" checked>
+                            <span class="toggle-switch"></span>
+                            <span>Onsite (หน้างาน)</span>
+                        </label>
+                        <label class="toggle-label" style="min-height: 44px; padding-right: 12px;">
+                            <input type="checkbox" name="IsPublic" id="projectFormIsPublic" class="toggle-input" checked>
+                            <span class="toggle-switch"></span>
+                            <span>แสดงในหน้าแรกสาธารณะ</span>
+                        </label>
+                    </div>
+                </div>
+            </form>
+        </div>
+        <div class="modal-footer">
+            <div class="modal-actions">
+                <button type="button" class="btn btn-secondary" onclick="closeModal('projectModal')">ยกเลิก</button>
+                <button type="button" class="btn btn-primary" id="btnSaveProjectModal" onclick="saveProjectModal(event)">💾 บันทึกโครงการ</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Custom Scripts -->
     <script src="/script.js"></script>
 
@@ -1542,11 +1756,15 @@
         }
 
         function shareProject() {
-            const projectUrl = 'https://donation-system-beige.vercel.app/';
+            const projectUrl = (typeof AppState !== 'undefined' && AppState.currentProjectId)
+                ? (window.location.origin + '/?project=' + encodeURIComponent(AppState.currentProjectId))
+                : window.location.origin;
+            const titleEl = document.querySelector('#publicSection .project-name') || document.querySelector('.project-name');
+            const projectTitle = titleEl ? titleEl.textContent : 'ระบบบริจาคออนไลน์';
             if (navigator.share) {
                 navigator.share({
-                    title: document.querySelector('.project-name').textContent,
-                    text: 'ร่วมบริจาคเพื่อน้องๆ',
+                    title: projectTitle,
+                    text: 'ร่วมสนับสนุนโครงการ ' + projectTitle,
                     url: projectUrl
                 }).catch(error => {
                     if (error?.name !== 'AbortError') {
@@ -1554,8 +1772,11 @@
                     }
                 });
             } else {
-                copyToClipboard(projectUrl);
-                showToast('คัดลอกลิงก์แล้ว', 'success');
+                navigator.clipboard.writeText(projectUrl).then(() => {
+                    showToast('คัดลอกลิงก์โครงการแล้ว', 'success');
+                }).catch(() => {
+                    showToast('ไม่สามารถคัดลอกลิงก์ได้', 'error');
+                });
             }
         }
     </script>

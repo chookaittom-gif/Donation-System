@@ -6,8 +6,11 @@
     // ===== GLOBAL STATE =====
     const activeRequests = new Map();
     const AppState = {
-        currentPage: 'public',
+        currentPage: 'projectList',
         currentAdminPage: 'dashboard',
+        currentProjectId: null,
+        projects: [],
+        publicProjects: [],
         isAdmin: false,
         session: null, // เพิ่มฟิลด์เก็บเซสชัน
         isLoading: false,
@@ -23,6 +26,11 @@
         chart: null
     };
 
+    function getProjectIdFromUrl() {
+        const raw = new URLSearchParams(window.location.search).get('project');
+        return raw ? raw.trim() : null;
+    }
+
     // ===== DOM READY =====
     document.addEventListener('DOMContentLoaded', () => {
         initApp();
@@ -33,11 +41,14 @@
         showPublicSkeleton();
 
         try {
-            // Load public data
-            await loadPublicData();
+            AppState.currentProjectId = getProjectIdFromUrl();
+
+            // Setup event listeners early
+            setupEventListeners();
 
             // ดึงเซสชันจาก localStorage (อายุ 6 ชั่วโมง)
             const sessionStr = localStorage.getItem('donationAdminSession');
+            let hasValidSession = false;
             if (sessionStr) {
                 try {
                     const restoredSession = JSON.parse(sessionStr);
@@ -45,31 +56,48 @@
                     if (restoredSession && restoredSession.expiresAt && now < restoredSession.expiresAt) {
                         AppState.session = restoredSession;
                         AppState.isAdmin = true;
+                        hasValidSession = true;
                         applySessionPermissions(restoredSession);
-                        navigateTo('admin');
-                        navigateAdmin('dashboard');
-                        showToast('ยินดีต้อนรับกลับ, ' + restoredSession.displayName, 'success');
                     } else {
                         localStorage.removeItem('donationAdminSession');
                         AppState.session = null;
                         AppState.isAdmin = false;
                         window.location.hash = '';
-                        navigateTo('public');
                         showAlert('เซสชันหมดอายุ', 'กรุณาเข้าสู่ระบบใหม่', 'warning');
                     }
                 } catch (e) {
                     console.error('Session restore error:', e);
                     localStorage.removeItem('donationAdminSession');
                 }
-            } else if (window.location.hash === '#admin') {
-                showAdminLogin();
+            }
+
+            if (hasValidSession && window.location.hash === '#admin') {
+                await loadAdminProjects();
+                navigateTo('admin');
+                navigateAdmin('dashboard');
+                showToast('ยินดีต้อนรับกลับ, ' + AppState.session.displayName, 'success');
+            } else if (AppState.currentProjectId) {
+                const found = await loadPublicData(AppState.currentProjectId);
+                if (found) {
+                    navigateTo(window.location.hash === '#donate' ? 'donate' : 'public');
+                }
+                if (hasValidSession) {
+                    loadAdminProjects();
+                } else if (window.location.hash === '#admin') {
+                    showAdminLogin();
+                }
+            } else {
+                await loadPublicProjects();
+                navigateTo('projectList');
+                if (hasValidSession) {
+                    loadAdminProjects();
+                } else if (window.location.hash === '#admin') {
+                    showAdminLogin();
+                }
             }
 
             // Update public nav authentication UI
             updatePublicNavAuthUI();
-
-            // Setup event listeners
-            setupEventListeners();
 
         } catch (error) {
             console.error('Init error:', error);
@@ -130,8 +158,9 @@
         // Form submissions
         setupFormHandlers();
 
-        // Hash change for navigation
+        // Hash change & browser back/forward for navigation
         window.addEventListener('hashchange', handleHashChange);
+        window.addEventListener('popstate', handlePopState);
 
 
         // Key bindings for userModal (Esc = Cancel, Enter = Save)
@@ -174,16 +203,17 @@
 
     function showPublicSkeleton() {
         document.getElementById('publicSkeleton')?.classList.add('active');
-        const publicSection = document.getElementById('publicSection');
-        if (publicSection) {
-            publicSection.classList.add('content-hidden');
-            publicSection.classList.remove('content-visible');
-        }
+        ['publicSection', 'projectListSection'].forEach(id => {
+            const section = document.getElementById(id);
+            if (section) {
+                section.classList.add('content-hidden');
+                section.classList.remove('content-visible');
+            }
+        });
     }
 
     function hidePublicSkeleton() {
         const skeleton = document.getElementById('publicSkeleton');
-        const publicSection = document.getElementById('publicSection');
 
         if (skeleton) {
             skeleton.style.opacity = '0';
@@ -196,10 +226,13 @@
             }, 250);
         }
 
-        if (publicSection) {
-            publicSection.classList.remove('content-hidden');
-            publicSection.classList.add('content-visible');
-        }
+        ['publicSection', 'projectListSection'].forEach(id => {
+            const section = document.getElementById(id);
+            if (section) {
+                section.classList.remove('content-hidden');
+                section.classList.add('content-visible');
+            }
+        });
 
         hideLoading();
     }
@@ -279,7 +312,12 @@
             'getUsers',
             'saveUser',
             'deleteUser',
-            'uploadProjectCover'
+            'uploadProjectCover',
+            'getProjects',
+            'createProject',
+            'updateProject',
+            'deleteProject',
+            'migrateToMultiProject'
         ];
         if (protectedApis.includes(functionName)) {
             args.push(AppState.session);
@@ -377,30 +415,178 @@
     }
 
     // ===== DATA LOADING =====
-    async function loadPublicData() {
+    function getProjectStatusMeta(status) {
+        const norm = String(status || 'OPEN').toUpperCase();
+        if (norm === 'POST_EVENT') return { cls: 'post-event', label: '🕒 เปิดรับเพิ่มเติม' };
+        if (norm === 'CLOSED') return { cls: 'closed', label: '🚫 ปิดรับบริจาค' };
+        return { cls: 'open', label: '🟢 เปิดรับบริจาค' };
+    }
+
+    async function loadPublicProjects() {
+        const grid = document.getElementById('publicProjectsGrid');
         try {
-            const data = await callApi('getPublicProjectInfo');
+            const response = await callApi('getPublicProjects');
+            const list = Array.isArray(response) ? response : (response?.projects || []);
+            AppState.publicProjects = list;
+            renderPublicProjectsGrid(list);
+        } catch (error) {
+            console.error('loadPublicProjects error:', error);
+            if (grid) {
+                grid.innerHTML = `
+                    <div class="empty-state" style="grid-column: 1 / -1;">
+                        <div class="empty-icon">⚠️</div>
+                        <div class="empty-title">ไม่สามารถโหลดรายการโครงการได้</div>
+                        <div class="empty-text">${escapeHtml(error.message || 'กรุณาลองใหม่อีกครั้ง')}</div>
+                        <button type="button" class="btn btn-primary" onclick="loadPublicProjects()">ลองใหม่</button>
+                    </div>
+                `;
+            }
+        }
+    }
+
+    function renderPublicProjectsGrid(projects) {
+        const grid = document.getElementById('publicProjectsGrid');
+        if (!grid) return;
+
+        if (!projects || projects.length === 0) {
+            grid.innerHTML = `
+                <div class="empty-state" style="grid-column: 1 / -1;">
+                    <div class="empty-icon">📭</div>
+                    <div class="empty-title">ยังไม่มีโครงการที่เปิดแสดงสาธารณะ</div>
+                    <div class="empty-text">กรุณาติดตามโครงการใหม่จากมหาวิทยาลัยสวนดุสิต ศูนย์การศึกษาลำปาง</div>
+                </div>
+            `;
+            return;
+        }
+
+        const statusOrder = { OPEN: 0, POST_EVENT: 1, CLOSED: 2 };
+        const sorted = projects.slice().sort((a, b) => {
+            const sa = statusOrder[String(a.effectiveEventStatus || a.EventStatus || 'OPEN').toUpperCase()] ?? 9;
+            const sb = statusOrder[String(b.effectiveEventStatus || b.EventStatus || 'OPEN').toUpperCase()] ?? 9;
+            if (sa !== sb) return sa - sb;
+            return (Number(a.DisplayOrder) || 999) - (Number(b.DisplayOrder) || 999);
+        });
+
+        grid.innerHTML = sorted.map(p => {
+            const pid = p.ProjectId || '';
+            const name = p.ProjectName || 'โครงการบริจาค';
+            const desc = p.ProjectDescription || '';
+            const coverUrl = p.ProjectCoverUrl || '';
+            const status = String(p.effectiveEventStatus || p.EventStatus || 'OPEN').toUpperCase();
+            const statusMeta = getProjectStatusMeta(status);
+            const totalAmount = Number(p.projectTotalAmount !== undefined ? p.projectTotalAmount : (p.totalAmount || 0));
+            const targetAmount = Number(String(p.TargetAmount || 0).replace(/,/g, '')) || 0;
+            const totalDonors = Number(p.totalDonors || 0);
+            const progress = p.progress !== undefined
+                ? Number(p.progress)
+                : (targetAmount > 0 ? Math.min(100, Math.round((totalAmount / targetAmount) * 1000) / 10) : 0);
+
+            return `
+                <article class="project-card" onclick="openPublicProject('${escapeHtml(pid)}')">
+                    <div class="project-card-cover">
+                        ${coverUrl
+                            ? `<img src="${escapeHtml(coverUrl)}" alt="${escapeHtml(name)}" loading="lazy">`
+                            : `<div class="project-card-cover-placeholder">🎁</div>`}
+                        <span class="project-status-pill ${statusMeta.cls}">${statusMeta.label}</span>
+                    </div>
+                    <div class="project-card-body">
+                        <h3 class="project-card-title">${escapeHtml(name)}</h3>
+                        ${desc ? `<p class="project-card-desc">${escapeHtml(desc)}</p>` : ''}
+                        <div class="project-card-stats">
+                            <div class="project-card-amounts">
+                                <span class="project-card-total">${formatCurrency(totalAmount)}</span>
+                                ${targetAmount > 0 ? `<span class="project-card-target">เป้าหมาย ${formatCurrency(targetAmount)} (${progress}%)</span>` : ''}
+                            </div>
+                            ${targetAmount > 0 ? `
+                                <div class="progress-bar" style="height: 8px; margin-bottom: 6px;">
+                                    <div class="progress-fill" style="width: ${Math.min(100, Math.max(0, progress))}%"></div>
+                                </div>
+                            ` : ''}
+                            <div class="project-card-footer">
+                                <span class="project-card-donors">👥 ${totalDonors} คน</span>
+                                <span class="btn btn-primary project-card-cta">ดูรายละเอียด →</span>
+                            </div>
+                        </div>
+                    </div>
+                </article>
+            `;
+        }).join('');
+    }
+
+    async function openPublicProject(projectId) {
+        if (!projectId) return;
+        const pid = String(projectId).trim();
+        showLoading('กำลังโหลดข้อมูลโครงการ...');
+        try {
+            AppState.currentProjectId = pid;
+            history.pushState({ projectId: pid }, '', '/?project=' + encodeURIComponent(pid));
+            const found = await loadPublicData(pid);
+            if (found) {
+                navigateTo('public');
+                window.scrollTo(0, 0);
+            }
+        } catch (error) {
+            console.error('openPublicProject error:', error);
+            showToast('ไม่สามารถเปิดข้อมูลโครงการได้', 'error');
+        } finally {
+            hideLoading();
+        }
+    }
+
+    async function navigateToProjectList() {
+        showLoading('กำลังโหลดรายการโครงการ...');
+        try {
+            AppState.currentProjectId = null;
+            history.pushState({}, '', '/');
+            await loadPublicProjects();
+            navigateTo('projectList');
+            window.scrollTo(0, 0);
+        } catch (error) {
+            console.error('navigateToProjectList error:', error);
+        } finally {
+            hideLoading();
+        }
+    }
+
+    async function loadPublicData(projectId) {
+        const pid = projectId || AppState.currentProjectId;
+        if (!pid) return false;
+        try {
+            const data = await callApi('getPublicProjectInfo', pid);
+            if (data && data.notFound) {
+                showToast('ไม่พบโครงการที่ระบุ', 'warning');
+                AppState.currentProjectId = null;
+                history.replaceState({}, '', '/');
+                await loadPublicProjects();
+                navigateTo('projectList');
+                return false;
+            }
             if (data) {
+                AppState.currentProjectId = data.project?.projectId || pid;
                 AppState.settings = data.project;
-                AppState.bankAccounts = data.bankAccounts;
+                AppState.bankAccounts = data.bankAccounts || [];
                 renderPublicPage(data);
                 if (AppState.isAdmin) {
                     updateAdminOnsiteButton();
                 }
+                return true;
             }
+            return false;
         } catch (error) {
             console.error('loadPublicData error:', error);
+            return false;
         }
     }
 
     async function loadDashboardData() {
+        const projectId = AppState.currentProjectId;
         try {
             showLoading('กำลังโหลดข้อมูล Dashboard...');
 
             // เรียก API เดียวแทน 4 APIs (เร็วขึ้น 60-75%)
             let data = null;
             try {
-                data = await callApiWithRetry('getDashboardDataAll');
+                data = await callApiWithRetry('getDashboardDataAll', [projectId]);
             } catch (err) {
                 console.warn('getDashboardDataAll failed, trying fallback...', err);
             }
@@ -411,10 +597,10 @@
                 // Fallback: ใช้ API เดิมถ้า getDashboardDataAll ล้มเหลว
                 console.warn('Using fallback APIs...');
                 const [stats, chartData, recentDonations, topDonors] = await Promise.all([
-                    callApi('getDashboardStats'),
-                    callApi('getChartData', 7),
-                    callApi('getRecentDonations', 5),
-                    callApi('getTopDonors', 5)
+                    callApi('getDashboardStats', projectId),
+                    callApi('getChartData', 7, projectId),
+                    callApi('getRecentDonations', 5, projectId),
+                    callApi('getTopDonors', 5, projectId)
                 ]);
                 renderDashboard(stats, chartData, recentDonations, topDonors);
             }
@@ -429,7 +615,8 @@
     async function loadDonations(filter = {}) {
         try {
             showLoading('กำลังโหลดรายการบริจาค...');
-            AppState.donations = await callApi('getDonations', filter);
+            const scopedFilter = { ...filter, projectId: AppState.currentProjectId };
+            AppState.donations = await callApi('getDonations', scopedFilter);
             renderDonationsList(AppState.donations);
             updateAdminOnsiteButton();
         } catch (error) {
@@ -442,7 +629,7 @@
 
     async function loadBankAccounts() {
         try {
-            AppState.bankAccounts = await callApi('getBankAccounts');
+            AppState.bankAccounts = await callApi('getBankAccounts', AppState.currentProjectId);
             renderBankAccountsList();
             renderBankSelector();
         } catch (error) {
@@ -453,7 +640,7 @@
     async function loadSettings() {
         try {
             showLoading('กำลังโหลดการตั้งค่า...');
-            const settings = await callApi('getSettings');
+            const settings = await callApi('getSettings', AppState.currentProjectId);
             AppState.settings = settings || {};
             renderSettingsForm(AppState.settings);
             updateAdminOnsiteButton();
@@ -1291,6 +1478,7 @@
         setInputValue('ProjectCoverUrl', settings.ProjectCoverUrl || '');
         setInputValue('SidebarTitle', settings.SidebarTitle || '');
         setInputValue('TargetAmount', settings.TargetAmount || '');
+        setInputValue('OpeningBalance', settings.OpeningBalance || '0');
         setInputValue('StartDate', formatDateForInput(settings.StartDate));
         setInputValue('EndDate', formatDateForInput(settings.EndDate));
         setInputValue('DriveFolderId', settings.DriveFolderId || '');
@@ -1352,6 +1540,7 @@
             ProjectCoverUrl: getInputValue('ProjectCoverUrl'),
             SidebarTitle: getInputValue('SidebarTitle'),
             TargetAmount: getInputValue('TargetAmount'),
+            OpeningBalance: getInputValue('OpeningBalance'),
             StartDate: getInputValue('StartDate'),
             EndDate: getInputValue('EndDate'),
             DriveFolderId: getInputValue('DriveFolderId'),
@@ -1419,7 +1608,7 @@
 
     function navigateAdmin(page) {
         const role = String(AppState.session?.role || 'staff').toLowerCase();
-        if (role !== 'admin' && (page === 'settings' || page === 'users')) {
+        if (role !== 'admin' && (page === 'settings' || page === 'users' || page === 'projects')) {
             showToast('คุณไม่มีสิทธิ์เข้าใช้งานหน้านี้', 'error');
             return;
         }
@@ -1444,6 +1633,8 @@
             menuItem.classList.add('active');
         }
 
+        closeSidebar();
+
         // Load data for page
         switch (page) {
             case 'dashboard':
@@ -1455,6 +1646,9 @@
             case 'donors':
                 loadDonors();
                 break;
+            case 'projects':
+                loadAdminProjectsPage();
+                break;
             case 'settings':
                 loadSettings();
                 break;
@@ -1464,24 +1658,70 @@
         }
     }
 
-    function navigateToPublicHome() {
+    async function navigateToPublicHome() {
         window.location.hash = '';
-        navigateTo('public');
+        if (AppState.currentProjectId) {
+            history.pushState({ projectId: AppState.currentProjectId }, '', '/?project=' + encodeURIComponent(AppState.currentProjectId));
+            showLoading('กำลังโหลดหน้าโครงการ...');
+            try {
+                const found = await loadPublicData(AppState.currentProjectId);
+                if (found) navigateTo('public');
+            } finally {
+                hideLoading();
+            }
+        } else {
+            await navigateToProjectList();
+        }
     }
 
-    function handleHashChange() {
+    async function handleHashChange() {
         const hash = window.location.hash;
         if (hash === '#admin') {
             if (!AppState.isAdmin) {
                 showAdminLogin();
             } else {
+                await loadAdminProjects();
                 navigateTo('admin');
                 navigateAdmin(AppState.currentAdminPage || 'dashboard');
             }
         } else if (hash === '#donate') {
-            navigateTo('donate');
+            if (!AppState.currentProjectId) {
+                navigateTo('projectList');
+            } else {
+                navigateTo('donate');
+            }
         } else {
-            navigateTo('public');
+            const urlProjectId = getProjectIdFromUrl();
+            if (urlProjectId) {
+                navigateTo('public');
+            } else {
+                navigateTo('projectList');
+            }
+        }
+    }
+
+    async function handlePopState() {
+        const urlProjectId = getProjectIdFromUrl();
+        const hash = window.location.hash;
+        if (hash === '#admin' && AppState.isAdmin) {
+            navigateTo('admin');
+            return;
+        }
+        if (urlProjectId) {
+            AppState.currentProjectId = urlProjectId;
+            showLoading('กำลังโหลดข้อมูลโครงการ...');
+            try {
+                const found = await loadPublicData(urlProjectId);
+                if (found) {
+                    navigateTo(hash === '#donate' ? 'donate' : 'public');
+                }
+            } finally {
+                hideLoading();
+            }
+        } else {
+            AppState.currentProjectId = null;
+            await loadPublicProjects();
+            navigateTo('projectList');
         }
     }
 
@@ -1592,6 +1832,7 @@
                         localStorage.setItem('donationAdminSession', JSON.stringify(sessionData));
                         
                         applySessionPermissions(response.session);
+                        await loadAdminProjects();
                         navigateTo('admin');
                         navigateAdmin('dashboard');
                         showToast('เข้าสู่ระบบสำเร็จ', 'success');
@@ -1632,6 +1873,11 @@
         if (menuItemUsers) {
             menuItemUsers.style.display = role === 'admin' ? 'flex' : 'none';
         }
+
+        const menuItemProjects = document.getElementById('menuItemProjects');
+        if (menuItemProjects) {
+            menuItemProjects.style.display = role === 'admin' ? 'flex' : 'none';
+        }
         
         const menuItemSettings = document.querySelector('.menu-item[data-page="settings"]');
         if (menuItemSettings) {
@@ -1642,14 +1888,20 @@
     }
 
     function updatePublicNavAuthUI() {
-        const loggedOutEl = document.getElementById('navAuthLoggedOut');
-        const loggedInEl = document.getElementById('navAuthLoggedIn');
+        const loggedOutEls = [
+            document.getElementById('navAuthLoggedOut'),
+            document.getElementById('projectListAuthLoggedOut')
+        ];
+        const loggedInEls = [
+            document.getElementById('navAuthLoggedIn'),
+            document.getElementById('projectListAuthLoggedIn')
+        ];
         if (AppState.isAdmin) {
-            if (loggedOutEl) loggedOutEl.style.display = 'none';
-            if (loggedInEl) loggedInEl.style.display = 'flex';
+            loggedOutEls.forEach(el => { if (el) el.style.display = 'none'; });
+            loggedInEls.forEach(el => { if (el) el.style.display = 'flex'; });
         } else {
-            if (loggedOutEl) loggedOutEl.style.display = 'flex';
-            if (loggedInEl) loggedInEl.style.display = 'none';
+            loggedOutEls.forEach(el => { if (el) el.style.display = 'flex'; });
+            loggedInEls.forEach(el => { if (el) el.style.display = 'none'; });
         }
     }
 
@@ -1674,6 +1926,10 @@
                     if (menuItemUsers) {
                         menuItemUsers.style.display = 'none';
                     }
+                    const menuItemProjects = document.getElementById('menuItemProjects');
+                    if (menuItemProjects) {
+                        menuItemProjects.style.display = 'none';
+                    }
                     const menuItemSettings = document.querySelector('.menu-item[data-page="settings"]');
                     if (menuItemSettings) {
                         menuItemSettings.style.display = 'none';
@@ -1682,7 +1938,13 @@
                     updatePublicNavAuthUI();
 
                     window.location.hash = '';
-                    navigateTo('public');
+                    const urlPid = getProjectIdFromUrl();
+                    if (urlPid) {
+                        navigateTo('public');
+                    } else {
+                        loadPublicProjects();
+                        navigateTo('projectList');
+                    }
                     showToast('ออกจากระบบเรียบร้อย', 'success');
                 }
             });
@@ -1884,7 +2146,7 @@
         try {
             const account = AppState.bankAccounts.find(a => a.ID === id);
             if (account) {
-                await callApi('updateBankAccount', id, { ...account, IsActive: isActive });
+                await callApi('updateBankAccount', id, { ...account, IsActive: isActive, ProjectId: AppState.currentProjectId });
                 showToast(isActive ? 'เปิดใช้งานบัญชี' : 'ปิดใช้งานบัญชี', 'success');
                 await loadPublicData();
                 await loadBankAccounts();
@@ -1952,10 +2214,11 @@
 
         try {
             let response;
+            const bankPayload = { ...data, ProjectId: AppState.currentProjectId };
             if (AppState.editingId) {
-                response = await callApi('updateBankAccount', AppState.editingId, data);
+                response = await callApi('updateBankAccount', AppState.editingId, bankPayload);
             } else {
-                response = await callApi('createBankAccount', data);
+                response = await callApi('createBankAccount', bankPayload);
             }
 
             if (response.success) {
@@ -1982,7 +2245,7 @@
         setButtonLoading(btn, true, '⏳ กำลังบันทึก...');
 
         try {
-            const data = collectSettingsFormData();
+            const data = { ...collectSettingsFormData(), ProjectId: AppState.currentProjectId };
 
             // หากมีการเลือกภาพปกใหม่ ให้อัปโหลดไปยัง Google Drive ก่อน
             if (AppState.uploadedCoverFile) {
@@ -1990,7 +2253,7 @@
                 if (uploadStatus) uploadStatus.textContent = '⏳ กำลังอัปโหลดภาพปกโครงการ...';
                 
                 const base64 = await fileToBase64(AppState.uploadedCoverFile);
-                const uploadResult = await callApi('uploadProjectCover', base64, AppState.uploadedCoverFile.type);
+                const uploadResult = await callApi('uploadProjectCover', base64, AppState.uploadedCoverFile.type, AppState.currentProjectId);
                 
                 if (uploadResult && uploadResult.success && uploadResult.fileUrl) {
                     data.ProjectCoverUrl = uploadResult.fileUrl;
@@ -2013,7 +2276,8 @@
 
             renderSettingsForm(AppState.settings);
 
-            await loadPublicData();
+            await loadPublicData(AppState.currentProjectId);
+            await loadAdminProjects();
             updateAdminOnsiteButton();
 
             if (AppState.currentAdminPage === 'dashboard') {
@@ -2266,12 +2530,13 @@
         showLoading('กำลังบันทึกข้อมูล...');
 
         try {
+            data.ProjectId = AppState.currentProjectId;
             if (isGift) {
                 const giftFileInput = document.getElementById('giftFile');
                 const giftFile = giftFileInput?.files?.[0];
                 if (giftFile) {
                     const base64 = await fileToBase64(giftFile);
-                    const uploadResult = await callApi('saveFileFromBase64', base64, giftFile.name, giftFile.type);
+                    const uploadResult = await callApi('saveFileFromBase64', base64, giftFile.name, giftFile.type, AppState.currentProjectId);
                     if (uploadResult.success) {
                         data.SlipFileId = uploadResult.fileId;
                         data.SlipUrl = uploadResult.fileUrl;
@@ -2279,7 +2544,7 @@
                 }
             } else if (AppState.uploadedFile) {
                 const base64 = await fileToBase64(AppState.uploadedFile);
-                const uploadResult = await callApi('saveFileFromBase64', base64, AppState.uploadedFile.name, AppState.uploadedFile.type);
+                const uploadResult = await callApi('saveFileFromBase64', base64, AppState.uploadedFile.name, AppState.uploadedFile.type, AppState.currentProjectId);
 
                 if (uploadResult.success) {
                     data.SlipFileId = uploadResult.fileId;
@@ -2509,11 +2774,12 @@
         showLoading('กำลังบันทึกข้อมูล...');
 
         try {
+            data.ProjectId = AppState.currentProjectId;
             const fileInput = document.getElementById('onsiteSlipFile');
             const file = fileInput?.files?.[0];
             if (file && method !== 'CASH') {
                 const base64 = await fileToBase64(file);
-                const uploadResult = await callApi('saveFileFromBase64', base64, file.name, file.type);
+                const uploadResult = await callApi('saveFileFromBase64', base64, file.name, file.type, AppState.currentProjectId);
                 if (uploadResult.success) {
                     data.SlipFileId = uploadResult.fileId;
                     data.SlipUrl = uploadResult.fileUrl;
@@ -2879,6 +3145,7 @@
             }
 
             const response = await callApi('generateDonationReport', {
+                projectId: AppState.currentProjectId,
                 startDate: formValues.startDate,
                 endDate: formValues.endDate,
                 note: formValues.note,
@@ -2957,7 +3224,7 @@
     async function loadDonors() {
         try {
             showLoading('กำลังโหลดรายชื่อผู้บริจาค...');
-            const donors = await callApi('getDonorsSummary', donorFilter);
+            const donors = await callApi('getDonorsSummary', { ...donorFilter, projectId: AppState.currentProjectId });
             AppState.donors = donors;
             renderDonorsList(donors);
         } catch (error) {
@@ -3307,3 +3574,384 @@
             }
         }
     }
+
+    // ===== MULTI-PROJECT: ADMIN SWITCHER & PROJECTS MANAGEMENT =====
+    function updateAdminActiveProjectUI() {
+        const switcher = document.getElementById('adminProjectSwitcher');
+        const labelEl = document.getElementById('adminActiveProjectLabel');
+        const projects = AppState.projects || [];
+
+        if (switcher) {
+            if (projects.length === 0) {
+                switcher.innerHTML = '<option value="PRJ-001">PRJ-001 — โครงการหลัก</option>';
+            } else {
+                switcher.innerHTML = projects.map(p => {
+                    const pid = p.ProjectId || '';
+                    const name = p.ProjectName || pid;
+                    const status = String(p.effectiveEventStatus || p.EventStatus || 'OPEN').toUpperCase();
+                    return `<option value="${escapeHtml(pid)}">${escapeHtml(pid)} — ${escapeHtml(name)} (${escapeHtml(status)})</option>`;
+                }).join('');
+            }
+            if (AppState.currentProjectId) {
+                switcher.value = AppState.currentProjectId;
+            }
+        }
+
+        const active = projects.find(p => p.ProjectId === AppState.currentProjectId);
+        if (labelEl) {
+            labelEl.textContent = active ? `${active.ProjectId}: ${active.ProjectName || ''}` : (AppState.currentProjectId || 'ยังไม่ได้เลือกโครงการ');
+        }
+        if (active) {
+            AppState.settings = { ...(AppState.settings || {}), ...active };
+            updateAdminOnsiteButton();
+        }
+    }
+
+    async function loadAdminProjects() {
+        if (!AppState.isAdmin) return [];
+        try {
+            const response = await callApi('getProjects');
+            const list = Array.isArray(response) ? response : (response?.projects || []);
+            AppState.projects = list;
+
+            const urlPid = getProjectIdFromUrl();
+            const hasCurrent = AppState.currentProjectId && list.some(p => p.ProjectId === AppState.currentProjectId);
+            const hasUrlPid = urlPid && list.some(p => p.ProjectId === urlPid);
+
+            if (!hasCurrent) {
+                if (hasUrlPid) {
+                    AppState.currentProjectId = urlPid;
+                } else if (list.length > 0) {
+                    AppState.currentProjectId = list[0].ProjectId;
+                } else {
+                    AppState.currentProjectId = 'PRJ-001';
+                }
+            }
+
+            updateAdminActiveProjectUI();
+            return list;
+        } catch (error) {
+            console.error('loadAdminProjects error:', error);
+            if (!AppState.currentProjectId) {
+                AppState.currentProjectId = 'PRJ-001';
+            }
+            updateAdminActiveProjectUI();
+            return [];
+        }
+    }
+
+    async function switchAdminProject(projectId) {
+        if (!projectId) return;
+        AppState.currentProjectId = String(projectId).trim();
+        updateAdminActiveProjectUI();
+
+        const currentPage = AppState.currentAdminPage || 'dashboard';
+        if (currentPage === 'dashboard') {
+            await loadDashboardData();
+        } else if (currentPage === 'donations') {
+            await loadDonations();
+        } else if (currentPage === 'donors') {
+            await loadDonors();
+        } else if (currentPage === 'settings') {
+            await loadSettings();
+        } else if (currentPage === 'projects') {
+            renderAdminProjectsList(AppState.projects);
+        }
+    }
+
+    async function loadAdminProjectsPage() {
+        showLoading('กำลังโหลดรายการโครงการ...');
+        try {
+            const list = await loadAdminProjects();
+            renderAdminProjectsList(list);
+        } catch (error) {
+            console.error('loadAdminProjectsPage error:', error);
+            showToast('เกิดข้อผิดพลาดในการโหลดรายการโครงการ', 'error');
+        } finally {
+            hideLoading();
+        }
+    }
+
+    function renderAdminProjectsList(projects) {
+        const container = document.getElementById('adminProjectsList');
+        if (!container) return;
+
+        if (!projects || projects.length === 0) {
+            container.innerHTML = `
+                <div class="card" style="grid-column: 1 / -1;">
+                    <div class="empty-state">
+                        <div class="empty-icon">📁</div>
+                        <div class="empty-title">ยังไม่มีโครงการในชีต Projects</div>
+                        <div class="empty-text">กดปุ่ม "ย้ายข้อมูลเข้าสู่ Multi-Project" เพื่อย้ายโครงการเดิมเป็น PRJ-001 หรือสร้างโครงการใหม่</div>
+                        <div class="d-flex gap-sm justify-center" style="flex-wrap: wrap;">
+                            <button type="button" class="btn btn-secondary" onclick="runMultiProjectMigration()">🔄 ย้ายข้อมูลเข้าสู่ Multi-Project</button>
+                            <button type="button" class="btn btn-primary" onclick="openProjectModal()">＋ สร้างโครงการใหม่</button>
+                        </div>
+                    </div>
+                </div>
+            `;
+            return;
+        }
+
+        container.innerHTML = projects.map(p => {
+            const pid = p.ProjectId || '';
+            const name = p.ProjectName || 'โครงการบริจาค';
+            const status = String(p.effectiveEventStatus || p.EventStatus || 'OPEN').toUpperCase();
+            const statusMeta = getProjectStatusMeta(status);
+            const isPublic = !(p.IsPublic === false || String(p.IsPublic).toLowerCase() === 'false');
+            const totalAmount = Number(p.projectTotalAmount !== undefined ? p.projectTotalAmount : (p.totalAmount || 0));
+            const donationCount = Number(p.donationCount || 0);
+            const isActive = pid === AppState.currentProjectId;
+            const deleteTitle = donationCount > 0
+                ? `ไม่สามารถลบได้เนื่องจากมีรายการบริจาคแล้ว (${donationCount} รายการ) กรุณาใช้สถานะ CLOSED หรือซ่อนแทน`
+                : 'ลบโครงการ';
+
+            return `
+                <div class="admin-project-card ${isActive ? 'is-active-project' : ''}">
+                    <div class="admin-project-card-head">
+                        <div>
+                            <span class="admin-project-id">${escapeHtml(pid)}</span>
+                            <h3 class="project-card-title">${escapeHtml(name)}</h3>
+                        </div>
+                        <div class="admin-project-badges">
+                            <span class="project-status-pill ${statusMeta.cls}">${statusMeta.label}</span>
+                            <span class="visibility-pill ${isPublic ? 'public' : 'hidden'}">${isPublic ? '🌐 สาธารณะ' : '🙈 ซ่อนหน้าแรก'}</span>
+                        </div>
+                    </div>
+                    <div class="admin-project-metrics">
+                        <div>
+                            <div class="admin-project-metric-label">ยอดรวมโครงการ</div>
+                            <div class="admin-project-metric-value">${formatCurrency(totalAmount)}</div>
+                        </div>
+                        <div>
+                            <div class="admin-project-metric-label">จำนวนรายการบริจาค</div>
+                            <div class="admin-project-metric-value">${formatNumber(donationCount)} รายการ</div>
+                        </div>
+                    </div>
+                    <div class="admin-project-actions">
+                        <button type="button" class="btn btn-primary" onclick="openAdminProject('${escapeHtml(pid)}')">📊 เปิดจัดการ</button>
+                        <button type="button" class="btn btn-secondary" onclick="openProjectModal('${escapeHtml(pid)}')">✏️ แก้ไข</button>
+                        <button type="button" class="btn btn-secondary" onclick="copyProjectLink('${escapeHtml(pid)}')">🔗 คัดลอกลิงก์</button>
+                        <button type="button" class="btn btn-secondary" onclick="toggleProjectPublic('${escapeHtml(pid)}', ${!isPublic})">${isPublic ? '🙈 ซ่อนหน้าแรก' : '👁️ แสดงหน้าแรก'}</button>
+                        <button type="button" class="btn btn-danger" ${donationCount > 0 ? 'disabled' : ''} title="${escapeHtml(deleteTitle)}" onclick="deleteProject('${escapeHtml(pid)}')">🗑️ ลบ</button>
+                    </div>
+                </div>
+            `;
+        }).join('');
+    }
+
+    async function openAdminProject(projectId) {
+        if (!projectId) return;
+        AppState.currentProjectId = String(projectId).trim();
+        updateAdminActiveProjectUI();
+        navigateAdmin('dashboard');
+    }
+
+    function copyProjectLink(projectId) {
+        const url = window.location.origin + '/?project=' + encodeURIComponent(projectId);
+        navigator.clipboard.writeText(url).then(() => {
+            showToast('คัดลอกลิงก์โครงการแล้ว', 'success');
+        }).catch(() => {
+            showToast('ไม่สามารถคัดลอกลิงก์ได้', 'error');
+        });
+    }
+
+    async function toggleProjectPublic(projectId, nextIsPublic) {
+        showLoading('กำลังอัปเดตการแสดงผล...');
+        try {
+            const response = await callApi('updateProject', projectId, { IsPublic: nextIsPublic });
+            if (response && response.success) {
+                showToast(nextIsPublic ? 'เปิดแสดงโครงการในหน้าแรกแล้ว' : 'ซ่อนโครงการจากหน้าแรกแล้ว', 'success');
+                await loadAdminProjectsPage();
+            } else {
+                showAlert('ไม่สำเร็จ', response?.message || 'ไม่สามารถอัปเดตได้', 'error');
+            }
+        } catch (error) {
+            showAlert('ข้อผิดพลาด', error.message, 'error');
+        } finally {
+            hideLoading();
+        }
+    }
+
+    function openProjectModal(projectId = '') {
+        const form = document.getElementById('projectForm');
+        const titleEl = document.getElementById('projectModalTitle');
+        if (!form) return;
+
+        form.reset();
+        document.getElementById('projectFormId').value = '';
+        document.getElementById('projectFormChannelOnline').checked = true;
+        document.getElementById('projectFormChannelOnsite').checked = true;
+        document.getElementById('projectFormIsPublic').checked = true;
+
+        const formatDateVal = (val) => {
+            if (!val) return '';
+            try {
+                const d = new Date(val);
+                if (isNaN(d.getTime())) return String(val).substring(0, 10);
+                return d.toISOString().split('T')[0];
+            } catch (e) {
+                return '';
+            }
+        };
+
+        if (projectId) {
+            const proj = (AppState.projects || []).find(p => p.ProjectId === projectId);
+            if (titleEl) titleEl.textContent = `แก้ไขโครงการ (${projectId})`;
+            if (proj) {
+                document.getElementById('projectFormId').value = proj.ProjectId || '';
+                document.getElementById('projectFormName').value = proj.ProjectName || '';
+                document.getElementById('projectFormDescription').value = proj.ProjectDescription || '';
+                document.getElementById('projectFormType').value = proj.ProjectType || 'การศึกษา & เยาวชน';
+                document.getElementById('projectFormEventStatus').value = proj.EventStatus || 'OPEN';
+                document.getElementById('projectFormTargetAmount').value = proj.TargetAmount || '';
+                document.getElementById('projectFormOpeningBalance').value = proj.OpeningBalance || '0';
+                document.getElementById('projectFormStartDate').value = formatDateVal(proj.StartDate);
+                document.getElementById('projectFormEndDate').value = formatDateVal(proj.EndDate);
+                document.getElementById('projectFormActivityType').value = proj.ActivityType || 'BOTH';
+                document.getElementById('projectFormDriveFolderId').value = proj.DriveFolderId || '';
+                document.getElementById('projectFormChannelOnline').checked = String(proj.DonationChannelOnline) !== 'false';
+                document.getElementById('projectFormChannelOnsite').checked = String(proj.DonationChannelOnsite) !== 'false';
+                document.getElementById('projectFormIsPublic').checked = !(proj.IsPublic === false || String(proj.IsPublic).toLowerCase() === 'false');
+            }
+        } else {
+            if (titleEl) titleEl.textContent = 'สร้างโครงการใหม่';
+        }
+
+        openModal('projectModal');
+    }
+
+    let isSavingProject = false;
+
+    async function saveProjectModal(event) {
+        if (event && typeof event.preventDefault === 'function') event.preventDefault();
+        if (isSavingProject) return;
+
+        const name = (document.getElementById('projectFormName')?.value || '').trim();
+        if (!name) {
+            showToast('กรุณากรอกชื่อโครงการ', 'warning');
+            return;
+        }
+
+        const projectId = (document.getElementById('projectFormId')?.value || '').trim();
+        const payload = {
+            ProjectName: name,
+            ProjectDescription: (document.getElementById('projectFormDescription')?.value || '').trim(),
+            ProjectType: document.getElementById('projectFormType')?.value || 'การศึกษา & เยาวชน',
+            EventStatus: document.getElementById('projectFormEventStatus')?.value || 'OPEN',
+            TargetAmount: document.getElementById('projectFormTargetAmount')?.value || '0',
+            OpeningBalance: document.getElementById('projectFormOpeningBalance')?.value || '0',
+            StartDate: document.getElementById('projectFormStartDate')?.value || '',
+            EndDate: document.getElementById('projectFormEndDate')?.value || '',
+            ActivityType: document.getElementById('projectFormActivityType')?.value || 'BOTH',
+            DriveFolderId: (document.getElementById('projectFormDriveFolderId')?.value || '').trim(),
+            DonationChannelOnline: document.getElementById('projectFormChannelOnline')?.checked ? 'true' : 'false',
+            DonationChannelOnsite: document.getElementById('projectFormChannelOnsite')?.checked ? 'true' : 'false',
+            IsPublic: document.getElementById('projectFormIsPublic')?.checked !== false
+        };
+
+        const btn = document.getElementById('btnSaveProjectModal');
+        isSavingProject = true;
+        setButtonLoading(btn, true, '⏳ กำลังบันทึก...');
+        showLoading(projectId ? 'กำลังอัปเดตโครงการ...' : 'กำลังสร้างโครงการ...');
+
+        try {
+            const response = projectId
+                ? await callApi('updateProject', projectId, payload)
+                : await callApi('createProject', payload);
+
+            if (response && response.success) {
+                showToast(response.message || 'บันทึกโครงการเรียบร้อย', 'success');
+                closeModal('projectModal');
+                await loadAdminProjectsPage();
+            } else {
+                showAlert('ไม่สำเร็จ', response?.message || 'ไม่สามารถบันทึกโครงการได้', 'error');
+            }
+        } catch (error) {
+            showAlert('ข้อผิดพลาด', error.message, 'error');
+        } finally {
+            setButtonLoading(btn, false);
+            hideLoading();
+            isSavingProject = false;
+        }
+    }
+
+    let isDeletingProject = false;
+
+    async function deleteProject(projectId) {
+        if (isDeletingProject || !projectId) return;
+        const proj = (AppState.projects || []).find(p => p.ProjectId === projectId);
+        if (proj && Number(proj.donationCount || 0) > 0) {
+            showAlert('ไม่สามารถลบโครงการได้', `โครงการนี้มีรายการบริจาคแล้ว (${proj.donationCount} รายการ) กรุณาเปลี่ยนสถานะเป็น CLOSED หรือซ่อนจากหน้าแรกแทน`, 'warning');
+            return;
+        }
+
+        const result = await showConfirm('ลบโครงการ', `คุณต้องการลบโครงการ ${projectId} ใช่หรือไม่? การกระทำนี้ไม่สามารถย้อนกลับได้`, 'ลบโครงการ', 'ยกเลิก');
+        if (!result.isConfirmed) return;
+
+        isDeletingProject = true;
+        showLoading('กำลังลบโครงการ...');
+        try {
+            const response = await callApi('deleteProject', projectId);
+            if (response && response.success) {
+                showToast(response.message || 'ลบโครงการเรียบร้อย', 'success');
+                if (AppState.currentProjectId === projectId) {
+                    AppState.currentProjectId = null;
+                }
+                await loadAdminProjectsPage();
+            } else {
+                showAlert('ไม่สำเร็จ', response?.message || 'ไม่สามารถลบโครงการได้', 'error');
+            }
+        } catch (error) {
+            showAlert('ข้อผิดพลาด', error.message, 'error');
+        } finally {
+            hideLoading();
+            isDeletingProject = false;
+        }
+    }
+
+    let isMigratingProjects = false;
+
+    async function runMultiProjectMigration() {
+        if (isMigratingProjects) return;
+        const result = await showConfirm(
+            'ย้ายข้อมูลเข้าสู่ Multi-Project',
+            'ระบบจะสำรองชีตเดิมและย้ายข้อมูลโครงการเดิมเข้าสู่ PRJ-001 (สามารถรันซ้ำได้อย่างปลอดภัย) ต้องการดำเนินการต่อหรือไม่?',
+            'ดำเนินการย้ายข้อมูล',
+            'ยกเลิก'
+        );
+        if (!result.isConfirmed) return;
+
+        const btn = document.getElementById('btnMigrateMultiProject');
+        isMigratingProjects = true;
+        setButtonLoading(btn, true, '⏳ กำลังย้ายข้อมูล...');
+        showLoading('กำลังย้ายข้อมูลเข้าสู่ระบบ Multi-Project...');
+
+        try {
+            const response = await callApi('migrateToMultiProject');
+            if (response && response.success) {
+                await showAlert('ย้ายข้อมูลสำเร็จ', response.message || 'ย้ายข้อมูลเข้าสู่ระบบ Multi-Project เรียบร้อยแล้ว', 'success');
+                await loadAdminProjectsPage();
+            } else {
+                showAlert('ไม่สำเร็จ', response?.message || 'ไม่สามารถย้ายข้อมูลได้', 'error');
+            }
+        } catch (error) {
+            showAlert('ข้อผิดพลาด', error.message, 'error');
+        } finally {
+            setButtonLoading(btn, false);
+            hideLoading();
+            isMigratingProjects = false;
+        }
+    }
+
+    window.loadPublicProjects = loadPublicProjects;
+    window.openPublicProject = openPublicProject;
+    window.navigateToProjectList = navigateToProjectList;
+    window.switchAdminProject = switchAdminProject;
+    window.openAdminProject = openAdminProject;
+    window.copyProjectLink = copyProjectLink;
+    window.toggleProjectPublic = toggleProjectPublic;
+    window.openProjectModal = openProjectModal;
+    window.saveProjectModal = saveProjectModal;
+    window.deleteProject = deleteProject;
+    window.runMultiProjectMigration = runMultiProjectMigration;

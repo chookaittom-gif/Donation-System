@@ -1,4 +1,6 @@
 const RETRYABLE_READ_ACTIONS = new Set([
+  'getPublicProjects',
+  'getProjects',
   'getPublicProjectInfo',
   'getDashboardDataAll',
   'getSettings',

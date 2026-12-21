@@ -10,11 +10,22 @@
 // ===== CONFIGURATION =====
 const CONFIG = {
   SHEETS: {
+    PROJECTS: 'Projects',
     SETTINGS: 'Settings',
     DONATIONS: 'Donations',
     BANK_ACCOUNTS: 'BankAccounts',
     USERS: 'Users'
   },
+  PROJECT_HEADERS: [
+    'ProjectId', 'ProjectName', 'ProjectDescription', 'ProjectType', 'Tags',
+    'StartDate', 'EndDate', 'TargetAmount', 'OpeningBalance', 'DriveFolderId',
+    'ProjectCoverUrl', 'SidebarTitle', 'ContactPerson', 'ContactPhone',
+    'ContactPhone2', 'ContactEmail', 'ContactAttendanceType',
+    'AutoApproveEnabled', 'AutoApproveWithSlip', 'AutoApproveReturning',
+    'AutoApproveAll', 'AutoApproveAmount', 'EventStatus',
+    'AutoUpdateEventStatus', 'ActivityType', 'DonationChannelOnline',
+    'DonationChannelOnsite', 'IsPublic', 'DisplayOrder', 'CreatedAt', 'UpdatedAt'
+  ],
   DEFAULT_SETTINGS: {
     ProjectName: 'โครงการบริจาค',
     ProjectDescription: 'รายละเอียดโครงการ',
@@ -51,12 +62,12 @@ const CONFIG = {
     'Status', 'ApprovedBy', 'ApprovedDate', 'Note',
     'Position', 'Organization', 'AttendanceType', 'BankName',
     'ContributionType', 'PreviousDonationReference', 'DonationPhase', 'DonationChannel', 'PaymentMethod',
-    'GiftDescription', 'GiftQuantity'
+    'GiftDescription', 'GiftQuantity', 'ProjectId'
   ],
   BANK_HEADERS: [
     'ID', 'BankCode', 'BankName', 'AccountNumber', 'AccountName',
     'Branch', 'AccountType', 'IsActive', 'DisplayOrder',
-    'PromptPayId', 'QRCodeType', 'QRCodeUrl'
+    'PromptPayId', 'QRCodeType', 'QRCodeUrl', 'ProjectId'
   ],
   BANK_ICONS: {
     KBANK: { name: 'ธนาคารกสิกรไทย', color: '#138F2D' },
@@ -84,9 +95,14 @@ const CONFIG = {
 
 // ===== CACHE CONFIGURATION =====
 const CACHE_KEYS = {
+  PROJECT_LIST: 'prj_list_v1',
   DASHBOARD: 'dashboard_data_v1',
   SETTINGS: 'SETTINGS',
-  BANK_ACCOUNTS: 'BANK_ACCOUNTS'
+  BANK_ACCOUNTS: 'BANK_ACCOUNTS',
+  projectMeta: (projectId) => `prj_meta_${projectId}`,
+  projectPublic: (projectId) => `prj_public_${projectId}`,
+  projectDashboard: (projectId) => `prj_dash_${projectId}`,
+  projectBanks: (projectId) => `prj_banks_${projectId}`
 };
 
 /**
@@ -150,31 +166,72 @@ function setCache(key, data) {
 }
 
 /**
- * ลบ Cache Dashboard (เรียกเมื่อข้อมูลเปลี่ยน)
+ * ลบ Cache เฉพาะโครงการที่ระบุและรายการโครงการสาธารณะ
  */
-function clearDashboardCache() {
+function clearProjectCache(projectId) {
   try {
     const cache = CacheService.getScriptCache();
-    cache.remove(CACHE_KEYS.DASHBOARD);
+    const keys = [CACHE_KEYS.PROJECT_LIST];
+    const pid = String(projectId || '').trim();
+    if (pid) {
+      keys.push(
+        CACHE_KEYS.projectMeta(pid),
+        CACHE_KEYS.projectPublic(pid),
+        CACHE_KEYS.projectDashboard(pid),
+        CACHE_KEYS.projectBanks(pid)
+      );
+    }
+    cache.removeAll(keys);
+  } catch (error) {
+    console.error('clearProjectCache error:', error);
+  }
+}
+
+/**
+ * ลบ Cache Dashboard (เรียกเมื่อข้อมูลเปลี่ยน)
+ */
+function clearDashboardCache(projectId) {
+  try {
+    const cache = CacheService.getScriptCache();
+    const keys = [CACHE_KEYS.DASHBOARD, CACHE_KEYS.PROJECT_LIST];
+    const pid = String(projectId || '').trim();
+    if (pid) {
+      keys.push(
+        CACHE_KEYS.projectDashboard(pid),
+        CACHE_KEYS.projectPublic(pid)
+      );
+    }
+    cache.removeAll(keys);
   } catch (error) {
     console.error('clearDashboardCache error:', error);
   }
 }
 
 /**
- * ล้าง Cache ทั้งหมดของแอปพลิเคชัน
+ * ล้าง Cache ทั้งหมดของแอปพลิเคชัน (หรือเฉพาะโครงการ + legacy keys)
  */
-function clearAppCache() {
+function clearAppCache(projectId) {
   try {
     const cache = CacheService.getScriptCache();
-    cache.removeAll([
+    const keys = [
       'SETTINGS',
       'PUBLIC_PROJECT_INFO',
       'DASHBOARD_STATS',
       'DASHBOARD_DATA_ALL',
       'BANK_ACCOUNTS',
-      'dashboard_data_v1'
-    ]);
+      'dashboard_data_v1',
+      CACHE_KEYS.PROJECT_LIST
+    ];
+    const pid = String(projectId || '').trim();
+    if (pid) {
+      keys.push(
+        CACHE_KEYS.projectMeta(pid),
+        CACHE_KEYS.projectPublic(pid),
+        CACHE_KEYS.projectDashboard(pid),
+        CACHE_KEYS.projectBanks(pid)
+      );
+    }
+    cache.removeAll(keys);
   } catch (error) {
     console.error('clearAppCache error:', error);
   }
@@ -186,7 +243,12 @@ function clearAppCache() {
  * Entry point สำหรับ Web App
  */
 function doGet(e) {
-  const vercelUrl = 'https://donation-system-beige.vercel.app';
+  const projectParam = (e && e.parameter && e.parameter.project)
+    ? String(e.parameter.project).trim()
+    : '';
+  const vercelUrl = projectParam
+    ? `https://donation-system-beige.vercel.app/?project=${encodeURIComponent(projectParam)}`
+    : 'https://donation-system-beige.vercel.app';
   
   const htmlContent = `
     <!DOCTYPE html>
@@ -287,6 +349,12 @@ function doPost(e) {
     const args = requestData.args || [];
 
     const actionHandlers = {
+      getPublicProjects: getPublicProjects,
+      getProjects: getProjects,
+      createProject: createProject,
+      updateProject: updateProject,
+      deleteProject: deleteProject,
+      migrateToMultiProject: migrateToMultiProject,
       getPublicProjectInfo: getPublicProjectInfo,
       getDashboardDataAll: getDashboardDataAll,
       getSettings: getSettings,
@@ -378,6 +446,15 @@ function getSheet(sheetName) {
  */
 function initializeSheet(sheet, sheetName) {
   switch (sheetName) {
+    case CONFIG.SHEETS.PROJECTS:
+      sheet.getRange(1, 1, 1, CONFIG.PROJECT_HEADERS.length)
+        .setValues([CONFIG.PROJECT_HEADERS])
+        .setFontWeight('bold')
+        .setBackground('#F5A623')
+        .setFontColor('#FFFFFF');
+      sheet.setFrozenRows(1);
+      break;
+
     case CONFIG.SHEETS.SETTINGS:
       // Settings sheet uses key-value pairs
       Object.entries(CONFIG.DEFAULT_SETTINGS).forEach(([key, value], index) => {
@@ -447,6 +524,38 @@ function initializeSheets() {
       }
     }
 
+    if (sheetName === CONFIG.SHEETS.BANK_ACCOUNTS) {
+      const lastCol = sheet.getLastColumn();
+      if (lastCol > 0) {
+        const currentHeaders = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+        const missingHeaders = CONFIG.BANK_HEADERS.filter(h => !currentHeaders.includes(h));
+        if (missingHeaders.length > 0) {
+          const newHeaders = [...currentHeaders, ...missingHeaders];
+          sheet.getRange(1, 1, 1, newHeaders.length)
+            .setValues([newHeaders])
+            .setFontWeight('bold')
+            .setBackground('#F5A623')
+            .setFontColor('#FFFFFF');
+        }
+      }
+    }
+
+    if (sheetName === CONFIG.SHEETS.PROJECTS) {
+      const lastCol = sheet.getLastColumn();
+      if (lastCol > 0) {
+        const currentHeaders = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+        const missingHeaders = CONFIG.PROJECT_HEADERS.filter(h => !currentHeaders.includes(h));
+        if (missingHeaders.length > 0) {
+          const newHeaders = [...currentHeaders, ...missingHeaders];
+          sheet.getRange(1, 1, 1, newHeaders.length)
+            .setValues([newHeaders])
+            .setFontWeight('bold')
+            .setBackground('#F5A623')
+            .setFontColor('#FFFFFF');
+        }
+      }
+    }
+
     if (sheetName === CONFIG.SHEETS.USERS) {
       const lastCol = sheet.getLastColumn();
       if (lastCol > 0) {
@@ -488,12 +597,24 @@ function formatThaiDate(date) {
   return d.toLocaleDateString('th-TH', options);
 }
 
-// ===== SETTINGS FUNCTIONS =====
+// ===== SYSTEM SETTINGS & MULTI-PROJECT FUNCTIONS =====
 
 /**
- * ดึงค่า Settings ทั้งหมด
+ * Helper: แปลงค่า boolean จาก Sheet/Payload
  */
-function getSettings() {
+function parseBooleanFlag(val, defaultValue) {
+  if (val === undefined || val === null || val === '') return defaultValue;
+  if (typeof val === 'boolean') return val;
+  const str = String(val).trim().toLowerCase();
+  if (str === 'false' || str === '0' || str === 'no') return false;
+  if (str === 'true' || str === '1' || str === 'yes') return true;
+  return defaultValue;
+}
+
+/**
+ * Helper: อ่าน Settings ระดับระบบจากชีต Settings (key-value)
+ */
+function getSystemSettings() {
   try {
     const cached = getCache(CACHE_KEYS.SETTINGS);
     if (cached) return { ...CONFIG.DEFAULT_SETTINGS, ...cached };
@@ -501,74 +622,843 @@ function getSettings() {
     const sheet = getSheet(CONFIG.SHEETS.SETTINGS);
     const data = sheet.getDataRange().getValues();
     const settings = {};
-    
+
     data.forEach(row => {
       if (row[0]) {
         let val = row[1];
-        // Google Sheets auto-coerces date-like values to Date objects
-        // Convert them back to ISO string to prevent JSON serialization errors
         if (val instanceof Date) {
           val = val ? Utilities.formatDate(val, Session.getScriptTimeZone(), 'yyyy-MM-dd') : '';
         } else {
           val = (val === null || val === undefined) ? '' : String(val);
         }
-        settings[row[0]] = val;
+        settings[String(row[0]).trim()] = val;
       }
     });
-    
-    // Merge with defaults (defaults fill only missing keys)
+
     const result = { ...CONFIG.DEFAULT_SETTINGS, ...settings };
     setCache(CACHE_KEYS.SETTINGS, result);
     return result;
   } catch (error) {
-    console.error('getSettings error:', error);
-    return CONFIG.DEFAULT_SETTINGS;
+    console.error('getSystemSettings error:', error);
+    return { ...CONFIG.DEFAULT_SETTINGS };
   }
 }
 
+/**
+ * Helper: คืนค่า DefaultProjectId ของระบบ
+ */
+function getDefaultProjectId() {
+  const sys = getSystemSettings();
+  return String(sys.DefaultProjectId || 'PRJ-001').trim() || 'PRJ-001';
+}
 
 /**
- * บันทึก Settings
+ * Helper: แปลงแถวจากชีต Projects เป็น Object มาตรฐาน
+ */
+function normalizeProjectRow(headers, row) {
+  const obj = { ...CONFIG.DEFAULT_SETTINGS };
+  headers.forEach((header, idx) => {
+    const key = String(header || '').trim();
+    if (!key) return;
+    let val = row[idx];
+    if (val instanceof Date) {
+      if (key === 'StartDate' || key === 'EndDate') {
+        val = Utilities.formatDate(val, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+      } else {
+        val = val.toISOString();
+      }
+    } else if (key === 'IsPublic') {
+      val = parseBooleanFlag(val, true);
+    } else if (key === 'DisplayOrder') {
+      const num = parseInt(val, 10);
+      val = isNaN(num) ? 999 : num;
+    } else {
+      val = (val === null || val === undefined) ? '' : String(val);
+    }
+    obj[key] = val;
+  });
+
+  obj.ProjectId = String(obj.ProjectId || '').trim();
+  obj.IsPublic = parseBooleanFlag(obj.IsPublic, true);
+  obj.DisplayOrder = parseInt(obj.DisplayOrder, 10);
+  if (isNaN(obj.DisplayOrder)) obj.DisplayOrder = 999;
+  obj.DonationChannelOnline = obj.DonationChannelOnline !== '' ? String(obj.DonationChannelOnline) : 'true';
+  obj.DonationChannelOnsite = obj.DonationChannelOnsite !== '' ? String(obj.DonationChannelOnsite) : 'true';
+  obj.ActivityType = obj.ActivityType || 'BOTH';
+  obj.EventStatus = obj.EventStatus || 'OPEN';
+  return obj;
+}
+
+/**
+ * Helper: อ่านรายการโครงการทั้งหมดจากชีต Projects (fallback เป็น PRJ-001 จาก Settings เดิมหากยังไม่ migrate)
+ */
+function readAllProjectRecords() {
+  const ss = getSheets();
+  const sheet = ss.getSheetByName(CONFIG.SHEETS.PROJECTS);
+  if (sheet && sheet.getLastRow() > 1) {
+    const data = sheet.getDataRange().getValues();
+    const headers = data[0].map(h => String(h).trim());
+    const projects = data.slice(1)
+      .map(row => normalizeProjectRow(headers, row))
+      .filter(p => p.ProjectId);
+    if (projects.length > 0) {
+      return projects;
+    }
+  }
+
+  // Graceful fallback ก่อนรัน migrateToMultiProject
+  const legacy = getSystemSettings();
+  return [{
+    ...CONFIG.DEFAULT_SETTINGS,
+    ...legacy,
+    ProjectId: 'PRJ-001',
+    IsPublic: true,
+    DisplayOrder: 1,
+    CreatedAt: '',
+    UpdatedAt: ''
+  }];
+}
+
+/**
+ * Helper: ดึงข้อมูลโครงการตาม ProjectId (ใช้ scoped cache)
+ */
+function getProjectById(projectId) {
+  const pid = String(projectId || '').trim();
+  if (!pid) return null;
+
+  const cached = getCache(CACHE_KEYS.projectMeta(pid));
+  if (cached) return cached;
+
+  const projects = readAllProjectRecords();
+  const found = projects.find(p => p.ProjectId === pid) || null;
+  if (found) {
+    setCache(CACHE_KEYS.projectMeta(pid), found);
+  }
+  return found;
+}
+
+/**
+ * Helper: ตรวจสอบและเติมหัวคอลัมน์ที่ขาดให้ชีต
+ */
+function ensureSheetHeaders(sheet, requiredHeaders) {
+  const lastCol = sheet.getLastColumn();
+  let currentHeaders = [];
+  if (lastCol > 0) {
+    currentHeaders = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(h => String(h).trim());
+  }
+  const missingHeaders = requiredHeaders.filter(h => !currentHeaders.includes(h));
+  if (missingHeaders.length > 0) {
+    const finalHeaders = [...currentHeaders, ...missingHeaders];
+    sheet.getRange(1, 1, 1, finalHeaders.length)
+      .setValues([finalHeaders])
+      .setFontWeight('bold')
+      .setBackground('#F5A623')
+      .setFontColor('#FFFFFF');
+    currentHeaders = finalHeaders;
+    SpreadsheetApp.flush();
+  }
+  return currentHeaders;
+}
+
+/**
+ * Helper: อ่านรายการบริจาคดิบทั้งหมดจากชีต Donations (ครั้งเดียวเพื่อหลีกเลี่ยง N+1)
+ */
+function readAllDonationsRaw() {
+  const sheet = getSheet(CONFIG.SHEETS.DONATIONS);
+  const data = sheet.getDataRange().getValues();
+  if (data.length <= 1) return [];
+  const headers = data[0].map(h => String(h).trim());
+  const defaultPid = getDefaultProjectId();
+
+  return data.slice(1).map(row => {
+    const obj = {};
+    headers.forEach((header, idx) => {
+      let val = row[idx];
+      if (val instanceof Date) val = val.toISOString();
+      obj[header] = val;
+    });
+    obj.ProjectId = String(obj.ProjectId || defaultPid).trim() || defaultPid;
+    return obj;
+  }).filter(d => d.ID);
+}
+
+/**
+ * Helper: คำนวณสรุปยอดของแต่ละโครงการจากกลุ่มรายการบริจาค
+ */
+function computeProjectSummaryStats(project, projectDonations) {
+  const all = projectDonations || [];
+  const approved = all.filter(d => String(d.Status || '').toLowerCase() === 'approved');
+  const pending = all.filter(d => String(d.Status || '').toLowerCase() === 'pending');
+
+  const totalAmount = approved.reduce((sum, d) => sum + (parseFloat(d.Amount) || 0), 0);
+  const openingBalance = parseFloat(String(project.OpeningBalance || '').replace(/,/g, '')) || 0;
+  const targetAmount = parseFloat(String(project.TargetAmount || '').replace(/,/g, '')) || 0;
+  const projectTotalAmount = totalAmount + openingBalance;
+  const remainingAmount = Math.max(0, targetAmount - projectTotalAmount);
+  const progress = targetAmount > 0 ? Math.round(Math.min((projectTotalAmount / targetAmount) * 100, 100) * 10) / 10 : 0;
+
+  const donorKeys = approved.map(d => {
+    const phone = String(d.DonorPhone || '').replace(/^'/, '').trim();
+    if (phone) return 'phone:' + phone;
+    const name = String(d.DonorName || '').trim();
+    if (name && name !== 'ไม่ประสงค์ออกนาม') return 'name:' + name;
+    return 'id:' + d.ID;
+  });
+
+  return {
+    donationCount: all.length,
+    approvedCount: approved.length,
+    pendingCount: pending.length,
+    totalAmount,
+    openingBalance,
+    projectTotalAmount,
+    targetAmount,
+    remainingAmount,
+    progress,
+    totalDonors: new Set(donorKeys).size,
+    effectiveEventStatus: getEffectiveEventStatus(project)
+  };
+}
+
+/**
+ * Helper: ลำดับการจัดเรียงสถานะโครงการ (OPEN -> POST_EVENT -> CLOSED)
+ */
+function getProjectStatusRank(status) {
+  const s = String(status || 'OPEN').toUpperCase();
+  if (s === 'OPEN') return 0;
+  if (s === 'POST_EVENT') return 1;
+  return 2;
+}
+
+/**
+ * Public API: ดึงรายการโครงการสาธารณะ (Directory หน้าแรก)
+ */
+function getPublicProjects() {
+  try {
+    const cached = getCache(CACHE_KEYS.PROJECT_LIST);
+    if (cached) return cached;
+
+    const allProjects = readAllProjectRecords().filter(p => p.IsPublic !== false);
+    const allDonations = readAllDonationsRaw();
+
+    const donationsByProject = {};
+    allDonations.forEach(d => {
+      const pid = d.ProjectId;
+      if (!donationsByProject[pid]) donationsByProject[pid] = [];
+      donationsByProject[pid].push(d);
+    });
+
+    const projects = allProjects.map(p => {
+      const summary = computeProjectSummaryStats(p, donationsByProject[p.ProjectId] || []);
+      return {
+        ProjectId: p.ProjectId,
+        ProjectName: p.ProjectName || 'โครงการบริจาค',
+        ProjectDescription: p.ProjectDescription || '',
+        ProjectType: p.ProjectType || '',
+        Tags: p.Tags || '',
+        StartDate: p.StartDate || '',
+        EndDate: p.EndDate || '',
+        TargetAmount: summary.targetAmount,
+        OpeningBalance: summary.openingBalance,
+        ProjectCoverUrl: p.ProjectCoverUrl || '',
+        EventStatus: p.EventStatus || 'OPEN',
+        ActivityType: p.ActivityType || 'BOTH',
+        DonationChannelOnline: String(p.DonationChannelOnline !== '' ? p.DonationChannelOnline : 'true'),
+        DonationChannelOnsite: String(p.DonationChannelOnsite !== '' ? p.DonationChannelOnsite : 'true'),
+        IsPublic: p.IsPublic !== false,
+        DisplayOrder: p.DisplayOrder || 999,
+        effectiveEventStatus: summary.effectiveEventStatus,
+        totalAmount: summary.totalAmount,
+        openingBalance: summary.openingBalance,
+        projectTotalAmount: summary.projectTotalAmount,
+        targetAmount: summary.targetAmount,
+        remainingAmount: summary.remainingAmount,
+        progress: summary.progress,
+        totalDonors: summary.totalDonors
+      };
+    });
+
+    projects.sort((a, b) => {
+      const rankDiff = getProjectStatusRank(a.effectiveEventStatus) - getProjectStatusRank(b.effectiveEventStatus);
+      if (rankDiff !== 0) return rankDiff;
+      const orderDiff = (a.DisplayOrder || 999) - (b.DisplayOrder || 999);
+      if (orderDiff !== 0) return orderDiff;
+      return String(a.ProjectId).localeCompare(String(b.ProjectId));
+    });
+
+    const result = { success: true, projects };
+    setCache(CACHE_KEYS.PROJECT_LIST, result);
+    return result;
+  } catch (error) {
+    console.error('getPublicProjects error:', error);
+    return { success: false, projects: [], message: error.message };
+  }
+}
+
+/**
+ * Admin/Staff API: ดึงรายการโครงการทั้งหมด (รวมที่ซ่อน/ปิดแล้ว) พร้อมสถิติและจำนวนรายการบริจาค
+ */
+function getProjects(session) {
+  try {
+    requirePermission(session, 'projects.view');
+
+    const ss = getSheets();
+    const hasProjectsSheet = !!(ss.getSheetByName(CONFIG.SHEETS.PROJECTS) && ss.getSheetByName(CONFIG.SHEETS.PROJECTS).getLastRow() > 1);
+    const allProjects = readAllProjectRecords();
+    const allDonations = readAllDonationsRaw();
+
+    const donationsByProject = {};
+    allDonations.forEach(d => {
+      const pid = d.ProjectId;
+      if (!donationsByProject[pid]) donationsByProject[pid] = [];
+      donationsByProject[pid].push(d);
+    });
+
+    const projects = allProjects.map(p => {
+      const summary = computeProjectSummaryStats(p, donationsByProject[p.ProjectId] || []);
+      return {
+        ...p,
+        effectiveEventStatus: summary.effectiveEventStatus,
+        donationCount: summary.donationCount,
+        approvedCount: summary.approvedCount,
+        pendingCount: summary.pendingCount,
+        totalAmount: summary.totalAmount,
+        openingBalance: summary.openingBalance,
+        projectTotalAmount: summary.projectTotalAmount,
+        targetAmount: summary.targetAmount,
+        remainingAmount: summary.remainingAmount,
+        progress: summary.progress,
+        totalDonors: summary.totalDonors
+      };
+    });
+
+    projects.sort((a, b) => {
+      const rankDiff = getProjectStatusRank(a.effectiveEventStatus) - getProjectStatusRank(b.effectiveEventStatus);
+      if (rankDiff !== 0) return rankDiff;
+      const orderDiff = (a.DisplayOrder || 999) - (b.DisplayOrder || 999);
+      if (orderDiff !== 0) return orderDiff;
+      return String(a.ProjectId).localeCompare(String(b.ProjectId));
+    });
+
+    return {
+      success: true,
+      projects: projects,
+      migrated: hasProjectsSheet
+    };
+  } catch (error) {
+    console.error('getProjects error:', error);
+    return { success: false, projects: [], message: error.message };
+  }
+}
+
+/**
+ * Admin API: สร้างโครงการใหม่ (Auto-gen PRJ-00X)
+ */
+function createProject(data, session) {
+  requirePermission(session, 'projects.manage');
+  const lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(10000);
+
+    const payload = data || {};
+    const projectName = String(payload.ProjectName || '').trim();
+    if (!projectName) {
+      return { success: false, message: 'กรุณาระบุชื่อโครงการ' };
+    }
+
+    const sheet = getSheet(CONFIG.SHEETS.PROJECTS);
+    const headers = ensureSheetHeaders(sheet, CONFIG.PROJECT_HEADERS);
+    const existingData = sheet.getDataRange().getValues();
+    const idCol = headers.indexOf('ProjectId');
+    const orderCol = headers.indexOf('DisplayOrder');
+
+    let maxNum = 0;
+    let maxOrder = 0;
+    for (let i = 1; i < existingData.length; i++) {
+      const existingId = String(existingData[i][idCol] || '').trim();
+      const match = existingId.match(/^PRJ-(\d+)$/i);
+      if (match) {
+        const num = parseInt(match[1], 10) || 0;
+        if (num > maxNum) maxNum = num;
+      }
+      if (orderCol !== -1) {
+        const ord = parseInt(existingData[i][orderCol], 10) || 0;
+        if (ord > maxOrder) maxOrder = ord;
+      }
+    }
+
+    const newProjectId = 'PRJ-' + String(maxNum + 1).padStart(3, '0');
+    const now = new Date();
+    const merged = {
+      ...CONFIG.DEFAULT_SETTINGS,
+      ...payload,
+      ProjectId: newProjectId,
+      ProjectName: projectName,
+      ContactPhone: formatSheetTextValue(payload.ContactPhone || ''),
+      ContactPhone2: formatSheetTextValue(payload.ContactPhone2 || ''),
+      EventStatus: String(payload.EventStatus || 'OPEN').toUpperCase(),
+      ActivityType: String(payload.ActivityType || 'BOTH').toUpperCase(),
+      DonationChannelOnline: payload.DonationChannelOnline !== undefined ? String(payload.DonationChannelOnline) : 'true',
+      DonationChannelOnsite: payload.DonationChannelOnsite !== undefined ? String(payload.DonationChannelOnsite) : 'true',
+      IsPublic: parseBooleanFlag(payload.IsPublic, true),
+      DisplayOrder: payload.DisplayOrder !== undefined && payload.DisplayOrder !== '' ? (parseInt(payload.DisplayOrder, 10) || (maxOrder + 1)) : (maxOrder + 1),
+      CreatedAt: now,
+      UpdatedAt: now
+    };
+
+    const row = headers.map(h => merged[h] !== undefined ? merged[h] : '');
+    sheet.appendRow(row);
+    SpreadsheetApp.flush();
+
+    clearProjectCache(newProjectId);
+
+    return {
+      success: true,
+      project: getProjectById(newProjectId),
+      message: 'สร้างโครงการเรียบร้อย'
+    };
+  } catch (error) {
+    console.error('createProject error:', error);
+    return { success: false, message: error.message };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * Admin API: แก้ไขข้อมูลโครงการ
+ */
+function updateProject(projectId, data, session) {
+  requirePermission(session, 'projects.manage');
+  const lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(10000);
+
+    const pid = String(projectId || '').trim();
+    if (!pid) {
+      return { success: false, message: 'ไม่พบรหัสโครงการ' };
+    }
+
+    const sheet = getSheet(CONFIG.SHEETS.PROJECTS);
+    const headers = ensureSheetHeaders(sheet, CONFIG.PROJECT_HEADERS);
+    const values = sheet.getDataRange().getValues();
+    const idCol = headers.indexOf('ProjectId');
+
+    let rowIndex = -1;
+    let existingRow = null;
+    for (let i = 1; i < values.length; i++) {
+      if (String(values[i][idCol] || '').trim() === pid) {
+        rowIndex = i + 1;
+        existingRow = values[i];
+        break;
+      }
+    }
+
+    if (rowIndex === -1) {
+      return { success: false, message: 'ไม่พบโครงการที่ระบุ' };
+    }
+
+    const existingObj = {};
+    headers.forEach((h, idx) => {
+      existingObj[h] = existingRow[idx];
+    });
+
+    const payload = data || {};
+    const updatedObj = { ...existingObj };
+
+    Object.keys(payload).forEach(key => {
+      if (key === 'ProjectId' || key === 'CreatedAt') return;
+      if (!headers.includes(key)) return;
+      if (key === 'ContactPhone' || key === 'ContactPhone2') {
+        updatedObj[key] = formatSheetTextValue(payload[key]);
+      } else if (key === 'IsPublic') {
+        updatedObj[key] = parseBooleanFlag(payload[key], true);
+      } else if (key === 'DisplayOrder') {
+        const num = parseInt(payload[key], 10);
+        updatedObj[key] = isNaN(num) ? (existingObj.DisplayOrder || 999) : num;
+      } else {
+        updatedObj[key] = payload[key];
+      }
+    });
+
+    updatedObj.ProjectId = pid;
+    updatedObj.UpdatedAt = new Date();
+
+    const row = headers.map(h => updatedObj[h] !== undefined ? updatedObj[h] : '');
+    sheet.getRange(rowIndex, 1, 1, row.length).setValues([row]);
+    SpreadsheetApp.flush();
+
+    clearProjectCache(pid);
+
+    return {
+      success: true,
+      project: getProjectById(pid),
+      message: 'อัปเดตข้อมูลโครงการเรียบร้อย'
+    };
+  } catch (error) {
+    console.error('updateProject error:', error);
+    return { success: false, message: error.message };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * Admin API: ลบโครงการ (บล็อกหากมีรายการบริจาค >= 1 รายการ)
+ */
+function deleteProject(projectId, session) {
+  requirePermission(session, 'projects.manage');
+  const lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(10000);
+
+    const pid = String(projectId || '').trim();
+    if (!pid) {
+      return { success: false, message: 'ไม่พบรหัสโครงการ' };
+    }
+
+    // ตรวจสอบรายการบริจาคของโครงการนี้
+    const allDonations = readAllDonationsRaw();
+    const projectDonationCount = allDonations.filter(d => d.ProjectId === pid).length;
+    if (projectDonationCount >= 1) {
+      return {
+        success: false,
+        message: `ไม่สามารถลบโครงการนี้ได้ เนื่องจากมีรายการบริจาคอยู่ในระบบแล้ว (${projectDonationCount} รายการ) กรุณาเปลี่ยนสถานะเป็นปิดรับ (CLOSED) หรือซ่อนจากหน้าแรกแทน`
+      };
+    }
+
+    const ss = getSheets();
+    const projectSheet = ss.getSheetByName(CONFIG.SHEETS.PROJECTS);
+    if (!projectSheet || projectSheet.getLastRow() <= 1) {
+      return { success: false, message: 'ไม่พบโครงการที่ระบุ' };
+    }
+
+    const values = projectSheet.getDataRange().getValues();
+    const headers = values[0].map(h => String(h).trim());
+    const idCol = headers.indexOf('ProjectId');
+
+    let rowIndex = -1;
+    for (let i = 1; i < values.length; i++) {
+      if (String(values[i][idCol] || '').trim() === pid) {
+        rowIndex = i + 1;
+        break;
+      }
+    }
+
+    if (rowIndex === -1) {
+      return { success: false, message: 'ไม่พบโครงการที่ระบุ' };
+    }
+
+    projectSheet.deleteRow(rowIndex);
+
+    // ลบบัญชีธนาคารที่ผูกกับโครงการนี้ด้วย (ลบจากล่างขึ้นบน)
+    const bankSheet = ss.getSheetByName(CONFIG.SHEETS.BANK_ACCOUNTS);
+    if (bankSheet && bankSheet.getLastRow() > 1) {
+      const bankValues = bankSheet.getDataRange().getValues();
+      const bankHeaders = bankValues[0].map(h => String(h).trim());
+      const bankPidCol = bankHeaders.indexOf('ProjectId');
+      if (bankPidCol !== -1) {
+        for (let i = bankValues.length - 1; i >= 1; i--) {
+          if (String(bankValues[i][bankPidCol] || '').trim() === pid) {
+            bankSheet.deleteRow(i + 1);
+          }
+        }
+      }
+    }
+
+    SpreadsheetApp.flush();
+    clearProjectCache(pid);
+
+    return { success: true, message: 'ลบโครงการเรียบร้อย' };
+  } catch (error) {
+    console.error('deleteProject error:', error);
+    return { success: false, message: error.message };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * Admin API: ย้ายข้อมูลจาก Single-Project เข้าสู่ Multi-Project (Idempotent, Zero Data Loss)
+ */
+function migrateToMultiProject(session) {
+  requirePermission(session, 'projects.manage');
+  const lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(15000);
+
+    const ss = getSheets();
+    const dateTag = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd');
+    const backupsCreated = [];
+
+    // 1. สำรองชีตหลัก (ข้ามหากมีชื่อสำรองวันนี้อยู่แล้ว)
+    [CONFIG.SHEETS.SETTINGS, CONFIG.SHEETS.DONATIONS, CONFIG.SHEETS.BANK_ACCOUNTS].forEach(sheetName => {
+      const src = ss.getSheetByName(sheetName);
+      const backupName = `${sheetName}_backup_${dateTag}`;
+      if (src && !ss.getSheetByName(backupName)) {
+        const copy = src.copyTo(ss);
+        copy.setName(backupName);
+        backupsCreated.push(backupName);
+      }
+    });
+
+    // 2. อ่าน Settings เดิมและสร้างแถว PRJ-001 ในชีต Projects (หากยังไม่มี)
+    const legacySettings = getSystemSettings();
+    const projectSheet = getSheet(CONFIG.SHEETS.PROJECTS);
+    const projectHeaders = ensureSheetHeaders(projectSheet, CONFIG.PROJECT_HEADERS);
+    const projectValues = projectSheet.getDataRange().getValues();
+    const projIdCol = projectHeaders.indexOf('ProjectId');
+
+    let hasPrj001 = false;
+    for (let i = 1; i < projectValues.length; i++) {
+      if (String(projectValues[i][projIdCol] || '').trim() === 'PRJ-001') {
+        hasPrj001 = true;
+        break;
+      }
+    }
+
+    let createdDefaultProject = false;
+    if (!hasPrj001) {
+      const now = new Date();
+      const prj001 = {
+        ...CONFIG.DEFAULT_SETTINGS,
+        ...legacySettings,
+        ProjectId: 'PRJ-001',
+        ContactPhone: formatSheetTextValue(legacySettings.ContactPhone || ''),
+        ContactPhone2: formatSheetTextValue(legacySettings.ContactPhone2 || ''),
+        IsPublic: true,
+        DisplayOrder: 1,
+        CreatedAt: now,
+        UpdatedAt: now
+      };
+      const row = projectHeaders.map(h => prj001[h] !== undefined ? prj001[h] : '');
+      projectSheet.appendRow(row);
+      createdDefaultProject = true;
+    }
+
+    // 3. เติม ProjectId = 'PRJ-001' ใน Donations แบบ batch
+    const donationSheet = getSheet(CONFIG.SHEETS.DONATIONS);
+    const donationHeaders = ensureSheetHeaders(donationSheet, CONFIG.DONATION_HEADERS);
+    const donationPidCol = donationHeaders.indexOf('ProjectId');
+    let migratedDonations = 0;
+    const donationLastRow = donationSheet.getLastRow();
+    if (donationLastRow > 1 && donationPidCol !== -1) {
+      const range = donationSheet.getRange(2, donationPidCol + 1, donationLastRow - 1, 1);
+      const colValues = range.getValues();
+      let changed = false;
+      for (let i = 0; i < colValues.length; i++) {
+        if (!String(colValues[i][0] || '').trim()) {
+          colValues[i][0] = 'PRJ-001';
+          migratedDonations++;
+          changed = true;
+        }
+      }
+      if (changed) {
+        range.setValues(colValues);
+      }
+    }
+
+    // 4. เติม ProjectId = 'PRJ-001' ใน BankAccounts แบบ batch
+    const bankSheet = getSheet(CONFIG.SHEETS.BANK_ACCOUNTS);
+    const bankHeaders = ensureSheetHeaders(bankSheet, CONFIG.BANK_HEADERS);
+    const bankPidCol = bankHeaders.indexOf('ProjectId');
+    let migratedBankAccounts = 0;
+    const bankLastRow = bankSheet.getLastRow();
+    if (bankLastRow > 1 && bankPidCol !== -1) {
+      const range = bankSheet.getRange(2, bankPidCol + 1, bankLastRow - 1, 1);
+      const colValues = range.getValues();
+      let changed = false;
+      for (let i = 0; i < colValues.length; i++) {
+        if (!String(colValues[i][0] || '').trim()) {
+          colValues[i][0] = 'PRJ-001';
+          migratedBankAccounts++;
+          changed = true;
+        }
+      }
+      if (changed) {
+        range.setValues(colValues);
+      }
+    }
+
+    // 5. บันทึก System Settings metadata (ไม่ลบ key เดิมเพื่อรองรับ Rollback)
+    const settingsSheet = getSheet(CONFIG.SHEETS.SETTINGS);
+    const settingsData = settingsSheet.getDataRange().getValues();
+    const keyRowMap = {};
+    settingsData.forEach((row, index) => {
+      if (row[0]) keyRowMap[String(row[0]).trim()] = index + 1;
+    });
+    const sysUpdates = {
+      DefaultProjectId: 'PRJ-001',
+      MigrationVersion: '2',
+      DefaultDriveFolderId: legacySettings.DefaultDriveFolderId || legacySettings.DriveFolderId || ''
+    };
+    Object.keys(sysUpdates).forEach(key => {
+      if (keyRowMap[key]) {
+        settingsSheet.getRange(keyRowMap[key], 2).setValue(sysUpdates[key]);
+      } else {
+        settingsSheet.appendRow([key, sysUpdates[key]]);
+      }
+    });
+
+    SpreadsheetApp.flush();
+    clearAppCache('PRJ-001');
+
+    return {
+      success: true,
+      message: `ย้ายข้อมูลเข้าสู่ Multi-Project เรียบร้อย (Donations: ${migratedDonations} รายการ, BankAccounts: ${migratedBankAccounts} บัญชี)`,
+      createdDefaultProject,
+      migratedDonations,
+      migratedBankAccounts,
+      backupsCreated
+    };
+  } catch (error) {
+    console.error('migrateToMultiProject error:', error);
+    return { success: false, message: error.message };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ===== SETTINGS FUNCTIONS =====
+
+/**
+ * ดึงค่า Settings ของโครงการที่ระบุ (merge กับ System CacheTTL)
+ */
+function getSettings(projectId, session) {
+  try {
+    const pid = (typeof projectId === 'string' && projectId.trim())
+      ? projectId.trim()
+      : getDefaultProjectId();
+
+    const sys = getSystemSettings();
+    const project = getProjectById(pid);
+    if (project) {
+      return {
+        ...CONFIG.DEFAULT_SETTINGS,
+        ...project,
+        ProjectId: project.ProjectId || pid,
+        CacheTTL: sys.CacheTTL || CONFIG.DEFAULT_SETTINGS.CacheTTL,
+        AdminPassword: sys.AdminPassword || ''
+      };
+    }
+
+    return {
+      ...CONFIG.DEFAULT_SETTINGS,
+      ...sys,
+      ProjectId: pid
+    };
+  } catch (error) {
+    console.error('getSettings error:', error);
+    return { ...CONFIG.DEFAULT_SETTINGS, ProjectId: 'PRJ-001' };
+  }
+}
+
+/**
+ * บันทึก Settings ของโครงการที่ระบุ (และอัปเดต System Settings เช่น CacheTTL)
  */
 function saveSettings(data, session) {
   if (session && typeof session === 'object' && session.sessionToken) {
     requirePermission(session, 'settings.edit');
   } else {
-    const settings = getSettings();
-    if (settings.AdminPassword) {
+    const sys = getSystemSettings();
+    if (sys.AdminPassword) {
       throw new Error('กรุณาเข้าสู่ระบบก่อนดำเนินการ (Unauthorized)');
     }
   }
+  const lock = LockService.getScriptLock();
   try {
-    const sheet = getSheet(CONFIG.SHEETS.SETTINGS);
-    const values = sheet.getDataRange().getValues();
+    lock.waitLock(10000);
 
+    const payload = data || {};
+    const pid = String(payload.ProjectId || payload.projectId || getDefaultProjectId()).trim();
+
+    // อัปเดต System-level keys (CacheTTL, AdminPassword) ลงชีต Settings
+    const systemKeys = ['CacheTTL', 'AdminPassword', 'DefaultDriveFolderId'];
+    const settingsSheet = getSheet(CONFIG.SHEETS.SETTINGS);
+    const settingsValues = settingsSheet.getDataRange().getValues();
     const keyRowMap = {};
-    values.forEach((row, index) => {
+    settingsValues.forEach((row, index) => {
       if (row[0]) keyRowMap[String(row[0]).trim()] = index + 1;
     });
 
-    Object.keys(data).forEach(key => {
-      const value = (key === 'ContactPhone' || key === 'ContactPhone2')
-        ? formatSheetTextValue(data[key])
-        : data[key];
-      const row = keyRowMap[key];
-      if (row) {
-        sheet.getRange(row, 2).setValue(value);
-      } else {
-        sheet.appendRow([key, value]);
+    const ss = getSheets();
+    const projectSheet = ss.getSheetByName(CONFIG.SHEETS.PROJECTS);
+    let updatedInProjects = false;
+
+    if (projectSheet && projectSheet.getLastRow() > 1) {
+      const headers = ensureSheetHeaders(projectSheet, CONFIG.PROJECT_HEADERS);
+      const values = projectSheet.getDataRange().getValues();
+      const idCol = headers.indexOf('ProjectId');
+
+      let rowIndex = -1;
+      let existingRow = null;
+      for (let i = 1; i < values.length; i++) {
+        if (String(values[i][idCol] || '').trim() === pid) {
+          rowIndex = i + 1;
+          existingRow = values[i];
+          break;
+        }
       }
-    });
 
-    clearAppCache();
+      if (rowIndex !== -1) {
+        const existingObj = {};
+        headers.forEach((h, idx) => { existingObj[h] = existingRow[idx]; });
+        const updatedObj = { ...existingObj };
 
-    // Force write changes to the sheet immediately
+        Object.keys(payload).forEach(key => {
+          if (key === 'ProjectId' || key === 'CreatedAt') return;
+          if (!headers.includes(key)) return;
+          if (key === 'ContactPhone' || key === 'ContactPhone2') {
+            updatedObj[key] = formatSheetTextValue(payload[key]);
+          } else if (key === 'IsPublic') {
+            updatedObj[key] = parseBooleanFlag(payload[key], true);
+          } else {
+            updatedObj[key] = payload[key];
+          }
+        });
+        updatedObj.ProjectId = pid;
+        updatedObj.UpdatedAt = new Date();
+
+        const row = headers.map(h => updatedObj[h] !== undefined ? updatedObj[h] : '');
+        projectSheet.getRange(rowIndex, 1, 1, row.length).setValues([row]);
+        updatedInProjects = true;
+      }
+
+      // อัปเดต systemKeys ลงชีต Settings ด้วย
+      systemKeys.forEach(key => {
+        if (payload[key] !== undefined) {
+          if (keyRowMap[key]) {
+            settingsSheet.getRange(keyRowMap[key], 2).setValue(payload[key]);
+          } else {
+            settingsSheet.appendRow([key, payload[key]]);
+          }
+        }
+      });
+    }
+
+    if (!updatedInProjects) {
+      // Pre-migration fallback: เขียนลงชีต Settings เดิม
+      Object.keys(payload).forEach(key => {
+        if (key === 'ProjectId' || key === 'projectId') return;
+        const value = (key === 'ContactPhone' || key === 'ContactPhone2')
+          ? formatSheetTextValue(payload[key])
+          : payload[key];
+        const row = keyRowMap[key];
+        if (row) {
+          settingsSheet.getRange(row, 2).setValue(value);
+        } else {
+          settingsSheet.appendRow([key, value]);
+        }
+      });
+    }
+
+    clearAppCache(pid);
     SpreadsheetApp.flush();
 
     return {
       success: true,
       message: 'บันทึกการตั้งค่าเรียบร้อย',
-      settings: getSettings()
+      settings: getSettings(pid)
     };
   } catch (error) {
     console.error('saveSettings error:', error);
@@ -576,52 +1466,62 @@ function saveSettings(data, session) {
       success: false,
       message: error.message
     };
+  } finally {
+    lock.releaseLock();
   }
 }
 
 /**
- * ดึง Drive Folder ID
+ * ดึง Drive Folder ID ของโครงการ (fallback ไป DefaultDriveFolderId ของระบบ)
  */
-function getDriveFolderId() {
-  const settings = getSettings();
-  return settings.DriveFolderId || '';
+function getDriveFolderId(projectId) {
+  const settings = getSettings(projectId);
+  if (settings && settings.DriveFolderId) {
+    return String(settings.DriveFolderId).trim();
+  }
+  const sys = getSystemSettings();
+  return String(sys.DefaultDriveFolderId || sys.DriveFolderId || '').trim();
 }
 
 // ===== BANK ACCOUNTS FUNCTIONS =====
 
 /**
- * ดึงรายการบัญชีธนาคาร
+ * ดึงรายการบัญชีธนาคาร (กรองตาม ProjectId)
  */
-function getBankAccounts() {
+function getBankAccounts(projectId) {
   try {
-    const cached = getCache(CACHE_KEYS.BANK_ACCOUNTS);
+    const defaultPid = getDefaultProjectId();
+    const pid = (typeof projectId === 'string' && projectId.trim()) ? projectId.trim() : defaultPid;
+    const cacheKey = CACHE_KEYS.projectBanks(pid);
+    const cached = getCache(cacheKey);
     if (cached) return cached;
 
     const sheet = getSheet(CONFIG.SHEETS.BANK_ACCOUNTS);
     const data = sheet.getDataRange().getValues();
     
     if (data.length <= 1) {
-      setCache(CACHE_KEYS.BANK_ACCOUNTS, []);
+      setCache(cacheKey, []);
       return [];
     }
     
-    const headers = data[0];
+    const headers = data[0].map(h => String(h).trim());
     const accounts = data.slice(1).map(row => {
       const account = {};
       headers.forEach((header, index) => {
         account[header] = row[index];
       });
+      account.ProjectId = String(account.ProjectId || defaultPid).trim() || defaultPid;
       // Add bank info
       const bankInfo = CONFIG.BANK_ICONS[account.BankCode] || CONFIG.BANK_ICONS.OTHER;
       account.BankDisplayName = bankInfo.name;
       account.BankColor = bankInfo.color;
       return account;
-    }).filter(account => account.ID); // Filter out empty rows
+    }).filter(account => account.ID && account.ProjectId === pid);
     
     // Sort by DisplayOrder
     accounts.sort((a, b) => (a.DisplayOrder || 999) - (b.DisplayOrder || 999));
     
-    setCache(CACHE_KEYS.BANK_ACCOUNTS, accounts);
+    setCache(cacheKey, accounts);
     return accounts;
   } catch (error) {
     console.error('getBankAccounts error:', error);
@@ -630,10 +1530,10 @@ function getBankAccounts() {
 }
 
 /**
- * ดึงเฉพาะบัญชีที่เปิดใช้งาน
+ * ดึงเฉพาะบัญชีที่เปิดใช้งาน (กรองตาม ProjectId)
  */
-function getActiveBankAccounts() {
-  const accounts = getBankAccounts();
+function getActiveBankAccounts(projectId) {
+  const accounts = getBankAccounts(projectId);
   return accounts.filter(account => 
     account.IsActive === true || 
     account.IsActive === 'TRUE' || 
@@ -667,10 +1567,8 @@ function createBankAccount(data, session) {
     lock.waitLock(10000);
     const sheet = getSheet(CONFIG.SHEETS.BANK_ACCOUNTS);
     const id = generateUUID();
-    const lastCol = sheet.getLastColumn();
-    const headers = lastCol > 0
-      ? sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(h => String(h).trim())
-      : CONFIG.BANK_HEADERS.slice();
+    const headers = ensureSheetHeaders(sheet, CONFIG.BANK_HEADERS);
+    const pid = String((data && (data.ProjectId || data.projectId)) || getDefaultProjectId()).trim();
     
     // Generate QR URL based on type
     const qrCodeType = data.QRCodeType || 'none';
@@ -694,15 +1592,17 @@ function createBankAccount(data, session) {
       DisplayOrder: Number(data.DisplayOrder) || 999,
       PromptPayId: formatSheetTextValue(cleanPromptPay),
       QRCodeType: qrCodeType,
-      QRCodeUrl: qrCodeUrl
+      QRCodeUrl: qrCodeUrl,
+      ProjectId: pid
     };
     
     const row = headers.map(header => rowData[header] !== undefined ? rowData[header] : '');
     sheet.appendRow(row);
     
     // Invalidate caches
-    clearAppCache();
-    clearDashboardCache();
+    clearProjectCache(pid);
+    clearAppCache(pid);
+    clearDashboardCache(pid);
     
     return { success: true, message: 'เพิ่มบัญชีธนาคารเรียบร้อย', id: id };
   } catch (error) {
@@ -729,12 +1629,12 @@ function updateBankAccount(id, data, session) {
   try {
     lock.waitLock(10000);
     const sheet = getSheet(CONFIG.SHEETS.BANK_ACCOUNTS);
+    const headers = ensureSheetHeaders(sheet, CONFIG.BANK_HEADERS);
     const dataRange = sheet.getDataRange().getValues();
     if (dataRange.length <= 1) {
       return { success: false, message: 'ไม่พบบัญชีธนาคาร' };
     }
     
-    const headers = dataRange[0].map(h => String(h).trim());
     const targetId = String(id || '').trim();
     let rowIndex = -1;
     let existingValues = null;
@@ -770,6 +1670,7 @@ function updateBankAccount(id, data, session) {
       ? (data.IsActive === true || String(data.IsActive).toLowerCase() === 'true')
       : (existingObj.IsActive === true || String(existingObj.IsActive).toLowerCase() === 'true');
     
+    const pid = String((data && (data.ProjectId || data.projectId)) || existingObj.ProjectId || getDefaultProjectId()).trim();
     const updatedObj = {
       ...existingObj,
       ID: existingObj.ID || targetId,
@@ -783,15 +1684,17 @@ function updateBankAccount(id, data, session) {
       DisplayOrder: data.DisplayOrder !== undefined ? (Number(data.DisplayOrder) || 999) : (Number(existingObj.DisplayOrder) || 999),
       PromptPayId: formatSheetTextValue(cleanPromptPay),
       QRCodeType: qrCodeType,
-      QRCodeUrl: qrCodeUrl
+      QRCodeUrl: qrCodeUrl,
+      ProjectId: pid
     };
     
     const row = headers.map(h => updatedObj[h] !== undefined ? updatedObj[h] : '');
     sheet.getRange(rowIndex, 1, 1, row.length).setValues([row]);
     
     // Invalidate caches
-    clearAppCache();
-    clearDashboardCache();
+    clearProjectCache(pid);
+    clearAppCache(pid);
+    clearDashboardCache(pid);
     
     return { success: true, message: 'แก้ไขบัญชีธนาคารเรียบร้อย' };
   } catch (error) {
@@ -809,19 +1712,30 @@ function deleteBankAccount(id, session) {
   if (session && typeof session === 'object' && session.sessionToken) {
     requirePermission(session, 'bank.edit');
   } else {
-    const settings = getSettings();
+    const settings = getSystemSettings();
     if (settings.AdminPassword) {
       throw new Error('กรุณาเข้าสู่ระบบก่อนดำเนินการ (Unauthorized)');
     }
   }
+  const lock = LockService.getScriptLock();
   try {
+    lock.waitLock(10000);
     const sheet = getSheet(CONFIG.SHEETS.BANK_ACCOUNTS);
     const dataRange = sheet.getDataRange().getValues();
+    if (dataRange.length <= 1) {
+      return { success: false, message: 'ไม่พบบัญชีธนาคาร' };
+    }
+    const headers = dataRange[0].map(h => String(h).trim());
+    const pidCol = headers.indexOf('ProjectId');
     
     let rowIndex = -1;
+    let rowProjectId = getDefaultProjectId();
     for (let i = 1; i < dataRange.length; i++) {
       if (dataRange[i][0] === id) {
         rowIndex = i + 1;
+        if (pidCol !== -1 && dataRange[i][pidCol]) {
+          rowProjectId = String(dataRange[i][pidCol]).trim();
+        }
         break;
       }
     }
@@ -833,12 +1747,15 @@ function deleteBankAccount(id, session) {
     sheet.deleteRow(rowIndex);
     
     // Invalidate cache
-    clearAppCache();
+    clearProjectCache(rowProjectId);
+    clearAppCache(rowProjectId);
     
     return { success: true, message: 'ลบบัญชีธนาคารเรียบร้อย' };
   } catch (error) {
     console.error('deleteBankAccount error:', error);
     return { success: false, message: error.message };
+  } finally {
+    lock.releaseLock();
   }
 }
 
@@ -849,9 +1766,10 @@ function deleteBankAccount(id, session) {
  * @param {Object} data - ข้อมูลการบริจาค
  * @returns {boolean} - true ถ้าควร auto-approve
  */
-function shouldAutoApprove(data) {
+function shouldAutoApprove(data, projectId) {
   try {
-    const settings = getSettings();
+    const pid = String(projectId || (data && (data.ProjectId || data.projectId)) || getDefaultProjectId()).trim();
+    const settings = getSettings(pid);
     
     // Helper function to check boolean-like values
     const isTruthy = (val) => val === true || val === 'true' || val === 'on' || val === '1';
@@ -885,8 +1803,8 @@ function shouldAutoApprove(data) {
     if (isTruthy(settings.AutoApproveReturning) && data.DonorPhone) {
       const phone = String(data.DonorPhone || '').trim();
       if (phone) {
-        // ตรวจสอบว่าเบอร์นี้เคยบริจาคมาก่อนหรือไม่
-        const existingDonations = getDonations();
+        // ตรวจสอบว่าเบอร์นี้เคยบริจาคมาก่อนหรือไม่ (เฉพาะโครงการนี้)
+        const existingDonations = getDonations({ projectId: pid });
         const isReturningDonor = existingDonations.some(d => {
           const existingPhone = String(d.DonorPhone || '').replace(/^'/, '').trim();
           return existingPhone === phone && (d.Status || '').toLowerCase() === 'approved';
@@ -913,7 +1831,14 @@ function createDonation(data) {
     // รอ lock สูงสุด 10 วินาที
     lock.waitLock(10000);
     
-    const settings = getSettings();
+    const explicitPid = String((data && (data.ProjectId || data.projectId)) || '').trim();
+    const pid = explicitPid || getDefaultProjectId();
+    const projectRecord = getProjectById(pid);
+    if (!projectRecord) {
+      throw new Error('ไม่พบโครงการที่ระบุ');
+    }
+
+    const settings = getSettings(pid);
     if (settings.DonationChannelOnline !== undefined && String(settings.DonationChannelOnline) === 'false') {
       throw new Error('ขออภัย โครงการนี้ปิดรับการบริจาคผ่านช่องทาง Online แล้ว');
     }
@@ -1002,7 +1927,7 @@ function createDonation(data) {
     } else {
       data.PaymentMethod = 'TRANSFER';
       if (!data.BankCode) {
-        const activeAccounts = getActiveBankAccounts();
+        const activeAccounts = getActiveBankAccounts(pid);
         if (activeAccounts && activeAccounts.length > 0) {
           const defaultAccount = activeAccounts[0];
           data.BankCode = defaultAccount.BankCode || 'OTHER';
@@ -1015,7 +1940,7 @@ function createDonation(data) {
     const donorPhone = data.DonorPhone ? "'" + data.DonorPhone.toString() : '';
     
     // ตรวจสอบ Auto-approve
-    const autoApprove = shouldAutoApprove(data);
+    const autoApprove = shouldAutoApprove(data, pid);
     const donationStatus = autoApprove ? 'approved' : 'pending';
     const approvedBy = autoApprove ? 'Auto-Approved' : '';
     const approvedDate = autoApprove ? timestamp : '';
@@ -1044,14 +1969,15 @@ function createDonation(data) {
       DonationChannel: 'ONLINE',
       PaymentMethod: isGift ? 'GIFT' : 'TRANSFER',
       GiftDescription: giftDescription,
-      GiftQuantity: giftQuantity
+      GiftQuantity: giftQuantity,
+      ProjectId: pid
     };
     
     const row = currentHeaders.map(header => donationData[header] !== undefined ? donationData[header] : '');
     sheet.appendRow(row);
     
     // ลบ cache เพื่อให้ Dashboard โหลดข้อมูลใหม่
-    clearDashboardCache();
+    clearDashboardCache(pid);
     
     const message = autoApprove 
       ? (isGift ? 'แจ้งมอบของขวัญเรียบร้อย อนุมัติอัตโนมัติ' : 'บริจาคเรียบร้อย อนุมัติอัตโนมัติ')
@@ -1087,7 +2013,13 @@ function createOnsiteDonation(data, session) {
   const lock = LockService.getScriptLock();
   try {
     lock.waitLock(10000);
-    const settings = getSettings();
+    const explicitPid = String((data && (data.ProjectId || data.projectId)) || '').trim();
+    const pid = explicitPid || getDefaultProjectId();
+    const projectRecord = getProjectById(pid);
+    if (!projectRecord) {
+      throw new Error('ไม่พบโครงการที่ระบุ');
+    }
+    const settings = getSettings(pid);
     if (settings.DonationChannelOnsite !== undefined && String(settings.DonationChannelOnsite) === 'false') {
       throw new Error('ขออภัย โครงการนี้ปิดรับการบริจาคผ่านช่องทาง Onsite แล้ว');
     }
@@ -1122,7 +2054,7 @@ function createOnsiteDonation(data, session) {
     let bankName = isGift ? 'มอบของขวัญ' : (data.BankName || (paymentMethod === 'CASH' ? 'เงินสด' : ''));
     
     if ((paymentMethod === 'TRANSFER' || paymentMethod === 'QR') && (!data.BankCode || data.BankCode === 'CASH')) {
-      const activeAccounts = getActiveBankAccounts();
+      const activeAccounts = getActiveBankAccounts(pid);
       if (activeAccounts && activeAccounts.length > 0) {
         bankCode = activeAccounts[0].BankCode || 'OTHER';
         bankName = activeAccounts[0].BankDisplayName || activeAccounts[0].BankName || '';
@@ -1195,13 +2127,14 @@ function createOnsiteDonation(data, session) {
       DonationChannel: 'ONSITE',
       PaymentMethod: paymentMethod,
       GiftDescription: giftDescription,
-      GiftQuantity: giftQuantity
+      GiftQuantity: giftQuantity,
+      ProjectId: pid
     };
     
     const row = currentHeaders.map(header => donationData[header] !== undefined ? donationData[header] : '');
     sheet.appendRow(row);
     
-    clearDashboardCache();
+    clearDashboardCache(pid);
     return { success: true, message: 'บันทึกบริจาคหน้างานเรียบร้อย', id: id };
   } catch (error) {
     console.error('createOnsiteDonation error:', error);
@@ -1212,16 +2145,18 @@ function createOnsiteDonation(data, session) {
 }
 
 /**
- * ดึงรายการบริจาค
+ * ดึงรายการบริจาค (รองรับ filter.projectId)
  */
-function getDonations(filter = {}) {
+function getDonations(filter = {}, session) {
   try {
+    const safeFilter = (filter && typeof filter === 'object' && !filter.sessionToken) ? filter : {};
+    const defaultPid = getDefaultProjectId();
     const sheet = getSheet(CONFIG.SHEETS.DONATIONS);
     const data = sheet.getDataRange().getValues();
     
     if (data.length <= 1) return [];
     
-    const headers = data[0];
+    const headers = data[0].map(h => String(h).trim());
     let donations = data.slice(1).map(row => {
       const donation = {};
       headers.forEach((header, index) => {
@@ -1234,6 +2169,7 @@ function getDonations(filter = {}) {
       });
       
       // Fallback for old data
+      donation.ProjectId = String(donation.ProjectId || defaultPid).trim() || defaultPid;
       if (donation.ContributionType === undefined || donation.ContributionType === '') {
         donation.ContributionType = 'NEW';
       }
@@ -1269,24 +2205,30 @@ function getDonations(filter = {}) {
       return donation;
     }).filter(d => d.ID); // Filter out empty rows
     
+    // Apply projectId filter
+    const targetPid = String(safeFilter.projectId || safeFilter.ProjectId || '').trim();
+    if (targetPid) {
+      donations = donations.filter(d => d.ProjectId === targetPid);
+    }
+
     // Apply filters
-    if (filter.status) {
-      donations = donations.filter(d => d.Status === filter.status);
+    if (safeFilter.status) {
+      donations = donations.filter(d => d.Status === safeFilter.status);
     }
     
-    if (filter.contributionType) {
-      donations = donations.filter(d => d.ContributionType === filter.contributionType);
+    if (safeFilter.contributionType) {
+      donations = donations.filter(d => d.ContributionType === safeFilter.contributionType);
     }
     
-    if (filter.donationPhase) {
-      donations = donations.filter(d => d.DonationPhase === filter.donationPhase);
+    if (safeFilter.donationPhase) {
+      donations = donations.filter(d => d.DonationPhase === safeFilter.donationPhase);
     }
     
-    if (filter.search) {
-      const searchLower = filter.search.toLowerCase();
+    if (safeFilter.search) {
+      const searchLower = String(safeFilter.search).toLowerCase();
       donations = donations.filter(d => 
         (d.DonorName || '').toLowerCase().includes(searchLower) ||
-        (d.DonorPhone || '').includes(filter.search) ||
+        String(d.DonorPhone || '').includes(safeFilter.search) ||
         (d.ID || '').toLowerCase().includes(searchLower)
       );
     }
@@ -1295,14 +2237,14 @@ function getDonations(filter = {}) {
     donations.sort((a, b) => new Date(b.Timestamp) - new Date(a.Timestamp));
     
     // Pagination
-    if (filter.page && filter.limit) {
-      const start = (filter.page - 1) * filter.limit;
-      const end = start + filter.limit;
+    if (safeFilter.page && safeFilter.limit) {
+      const start = (safeFilter.page - 1) * safeFilter.limit;
+      const end = start + safeFilter.limit;
       return {
         data: donations.slice(start, end),
         total: donations.length,
-        page: filter.page,
-        totalPages: Math.ceil(donations.length / filter.limit)
+        page: safeFilter.page,
+        totalPages: Math.ceil(donations.length / safeFilter.limit)
       };
     }
     
@@ -1327,7 +2269,7 @@ function getDonation(id) {
 }
 
 /**
- * แก้ไขรายการบริจาค
+ * แก้ไขรายการบริจาค (Header-based mapping เพื่อไม่ตัดคอลัมน์ท้ายตารางรวมถึง ProjectId)
  */
 function updateDonation(id, data) {
   const lock = LockService.getScriptLock();
@@ -1337,7 +2279,11 @@ function updateDonation(id, data) {
     
     const sheet = getSheet(CONFIG.SHEETS.DONATIONS);
     const dataRange = sheet.getDataRange().getValues();
+    if (dataRange.length <= 1) {
+      return { success: false, message: 'ไม่พบรายการบริจาค' };
+    }
     
+    const headers = dataRange[0].map(h => String(h).trim());
     let rowIndex = -1;
     for (let i = 1; i < dataRange.length; i++) {
       if (dataRange[i][0] === id) {
@@ -1351,34 +2297,32 @@ function updateDonation(id, data) {
     }
     
     const existingRow = dataRange[rowIndex - 1];
+    const existingObj = {};
+    headers.forEach((h, idx) => {
+      existingObj[h] = existingRow[idx];
+    });
     
-    const row = [
-      id,
-      existingRow[1], // Keep original timestamp
-      data.DonorName || existingRow[2],
-      data.DonorPhone || existingRow[3],
-      parseFloat(data.Amount) || existingRow[4],
-      data.TransferDate || existingRow[5],
-      data.BankCode || existingRow[6],
-      data.SlipFileId || existingRow[7],
-      data.SlipUrl || existingRow[8],
-      data.Status || existingRow[9],
-      data.ApprovedBy || existingRow[10],
-      data.ApprovedDate || existingRow[11],
-      data.Note || existingRow[12],
-      data.Position !== undefined ? data.Position : (existingRow[13] || ''),
-      data.Organization !== undefined ? data.Organization : (existingRow[14] || ''),
-      data.AttendanceType !== undefined ? data.AttendanceType : (existingRow[15] || ''),
-      data.BankName !== undefined ? data.BankName : (existingRow[16] || ''),
-      data.ContributionType !== undefined ? data.ContributionType : (existingRow[17] || 'NEW'),
-      data.PreviousDonationReference !== undefined ? data.PreviousDonationReference : (existingRow[18] || ''),
-      data.DonationPhase !== undefined ? data.DonationPhase : (existingRow[19] || 'EVENT_PERIOD')
-    ];
+    const payload = data || {};
+    const updatedObj = { ...existingObj };
+    Object.keys(payload).forEach(key => {
+      if (key === 'ID' || key === 'Timestamp') return;
+      if (!headers.includes(key)) return;
+      if (payload[key] === undefined) return;
+      if (key === 'Amount') {
+        const parsed = parseFloat(payload.Amount);
+        updatedObj.Amount = isNaN(parsed) ? existingObj.Amount : parsed;
+      } else {
+        updatedObj[key] = payload[key];
+      }
+    });
+    updatedObj.ID = existingObj.ID || id;
     
+    const row = headers.map(h => updatedObj[h] !== undefined ? updatedObj[h] : '');
     sheet.getRange(rowIndex, 1, 1, row.length).setValues([row]);
     
     // ลบ cache เพื่อให้ Dashboard โหลดข้อมูลใหม่
-    clearDashboardCache();
+    const pid = String(updatedObj.ProjectId || getDefaultProjectId()).trim();
+    clearDashboardCache(pid);
     
     return { success: true, message: 'แก้ไขรายการบริจาคเรียบร้อย' };
   } catch (error) {
@@ -1396,7 +2340,7 @@ function deleteDonation(id, session) {
   if (session && typeof session === 'object' && session.sessionToken) {
     requirePermission(session, 'donations.delete');
   } else {
-    const settings = getSettings();
+    const settings = getSystemSettings();
     if (settings.AdminPassword) {
       throw new Error('กรุณาเข้าสู่ระบบก่อนดำเนินการ (Unauthorized)');
     }
@@ -1408,11 +2352,20 @@ function deleteDonation(id, session) {
     
     const sheet = getSheet(CONFIG.SHEETS.DONATIONS);
     const dataRange = sheet.getDataRange().getValues();
+    if (dataRange.length <= 1) {
+      return { success: false, message: 'ไม่พบรายการบริจาค' };
+    }
+    const headers = dataRange[0].map(h => String(h).trim());
+    const pidCol = headers.indexOf('ProjectId');
     
     let rowIndex = -1;
+    let rowProjectId = getDefaultProjectId();
     for (let i = 1; i < dataRange.length; i++) {
       if (dataRange[i][0] === id) {
         rowIndex = i + 1;
+        if (pidCol !== -1 && dataRange[i][pidCol]) {
+          rowProjectId = String(dataRange[i][pidCol]).trim();
+        }
         break;
       }
     }
@@ -1424,7 +2377,7 @@ function deleteDonation(id, session) {
     sheet.deleteRow(rowIndex);
     
     // ลบ cache เพื่อให้ Dashboard โหลดข้อมูลใหม่
-    clearDashboardCache();
+    clearDashboardCache(rowProjectId);
     
     return { success: true, message: 'ลบรายการบริจาคเรียบร้อย' };
   } catch (error) {
@@ -1500,10 +2453,14 @@ function rejectDonation(id, note = '', sessionOrName) {
  * ดึงข้อมูล Dashboard ทั้งหมดในครั้งเดียว (รวม 4 APIs)
  * ใช้ CacheService เพื่อเพิ่มประสิทธิภาพ
  */
-function getDashboardDataAll() {
+function getDashboardDataAll(projectId, session) {
   try {
+    const defaultPid = getDefaultProjectId();
+    const pid = (typeof projectId === 'string' && projectId.trim()) ? projectId.trim() : defaultPid;
+    const cacheKey = CACHE_KEYS.projectDashboard(pid);
+
     // ตรวจสอบ cache ก่อน
-    const cached = getCache(CACHE_KEYS.DASHBOARD);
+    const cached = getCache(cacheKey);
     if (cached) {
       return cached;
     }
@@ -1511,12 +2468,12 @@ function getDashboardDataAll() {
     // อ่าน Sheet เพียง 1 ครั้ง
     const sheet = getSheet(CONFIG.SHEETS.DONATIONS);
     const data = sheet.getDataRange().getValues();
-    const settings = getSettings();
+    const settings = getSettings(pid);
     
     // แปลงข้อมูลเป็น donations array
     let donations = [];
     if (data.length > 1) {
-      const headers = data[0];
+      const headers = data[0].map(h => String(h).trim());
       donations = data.slice(1).map(row => {
         const donation = {};
         headers.forEach((header, index) => {
@@ -1526,6 +2483,7 @@ function getDashboardDataAll() {
           }
           donation[header] = value;
         });
+        donation.ProjectId = String(donation.ProjectId || defaultPid).trim() || defaultPid;
         
         // Fallback for old data
         if (donation.ContributionType === undefined || donation.ContributionType === '') {
@@ -1551,7 +2509,7 @@ function getDashboardDataAll() {
         donation.BankDisplayName = bankInfo.name;
         donation.BankColor = bankInfo.color;
         return donation;
-      }).filter(d => d.ID);
+      }).filter(d => d.ID && d.ProjectId === pid);
       
       donations.sort((a, b) => new Date(b.Timestamp) - new Date(a.Timestamp));
     }
@@ -1685,7 +2643,7 @@ function getDashboardDataAll() {
     };
     
     // บันทึก cache
-    setCache(CACHE_KEYS.DASHBOARD, result);
+    setCache(cacheKey, result);
     
     return result;
   } catch (error) {
@@ -1702,12 +2660,13 @@ function getDashboardDataAll() {
 /**
  * สถิติสำหรับ Dashboard
  */
-function getDashboardStats() {
+function getDashboardStats(projectId, session) {
   try {
-    const donations = getDonations();
+    const pid = (typeof projectId === 'string' && projectId.trim()) ? projectId.trim() : getDefaultProjectId();
+    const donations = getDonations({ projectId: pid });
     const approvedDonations = donations.filter(d => (d.Status || '').toLowerCase() === 'approved');
     const pendingDonations = donations.filter(d => (d.Status || '').toLowerCase() === 'pending');
-    const settings = getSettings();
+    const settings = getSettings(pid);
     
     const totalAmount = approvedDonations.reduce((sum, d) => sum + (parseFloat(d.Amount) || 0), 0);
     const targetAmount = parseFloat(String(settings.TargetAmount || '').replace(/,/g, '')) || 0;
@@ -1809,9 +2768,10 @@ function getDashboardStats() {
 /**
  * ข้อมูลสำหรับกราฟ
  */
-function getChartData(days = 7) {
+function getChartData(days = 7, projectId, session) {
   try {
-    const donations = getDonations();
+    const pid = (typeof projectId === 'string' && projectId.trim()) ? projectId.trim() : getDefaultProjectId();
+    const donations = getDonations({ projectId: pid });
     const approvedDonations = donations.filter(d => (d.Status || '').toLowerCase() === 'approved');
     
     const now = new Date();
@@ -1849,9 +2809,10 @@ function getChartData(days = 7) {
 /**
  * รายการล่าสุด
  */
-function getRecentDonations(limit = 5) {
+function getRecentDonations(limit = 5, projectId, session) {
   try {
-    const donations = getDonations();
+    const pid = (typeof projectId === 'string' && projectId.trim()) ? projectId.trim() : getDefaultProjectId();
+    const donations = getDonations({ projectId: pid });
     return donations.slice(0, limit);
   } catch (error) {
     console.error('getRecentDonations error:', error);
@@ -1862,9 +2823,10 @@ function getRecentDonations(limit = 5) {
 /**
  * ผู้บริจาคยอดเยี่ยม
  */
-function getTopDonors(limit = 5) {
+function getTopDonors(limit = 5, projectId, session) {
   try {
-    const donations = getDonations();
+    const pid = (typeof projectId === 'string' && projectId.trim()) ? projectId.trim() : getDefaultProjectId();
+    const donations = getDonations({ projectId: pid });
     const approvedDonations = donations.filter(d => (d.Status || '').toLowerCase() === 'approved');
     
     // Group by donor
@@ -1915,9 +2877,9 @@ function getOAuthToken() {
 /**
  * Get folder for uploads
  */
-function getUploadFolder() {
+function getUploadFolder(projectId) {
   try {
-    const folderId = getDriveFolderId();
+    const folderId = getDriveFolderId(projectId);
     
     if (folderId) {
       try {
@@ -1938,11 +2900,14 @@ function getUploadFolder() {
 /**
  * Save file from base64
  */
-function saveFileFromBase64(base64Data, fileName, mimeType) {
+function saveFileFromBase64(base64Data, fileName, mimeType, projectId, skipClosedCheck) {
   try {
-    const settings = getSettings();
-    if (getEffectiveEventStatus(settings) === 'CLOSED') {
-      throw new Error('ขออภัย โครงการนี้ปิดรับการสนับสนุนแล้ว');
+    const pid = (typeof projectId === 'string' && projectId.trim()) ? projectId.trim() : getDefaultProjectId();
+    if (!skipClosedCheck) {
+      const settings = getSettings(pid);
+      if (getEffectiveEventStatus(settings) === 'CLOSED') {
+        throw new Error('ขออภัย โครงการนี้ปิดรับการสนับสนุนแล้ว');
+      }
     }
     if (!['image/jpeg', 'image/png'].includes(mimeType)) {
       throw new Error('รองรับเฉพาะไฟล์ JPG หรือ PNG');
@@ -1952,7 +2917,7 @@ function saveFileFromBase64(base64Data, fileName, mimeType) {
     if (decodedBytes.length > 5 * 1024 * 1024) {
       throw new Error('ขนาดไฟล์ต้องไม่เกิน 5MB');
     }
-    const folder = getUploadFolder();
+    const folder = getUploadFolder(pid);
     const blob = Utilities.newBlob(
       decodedBytes,
       mimeType,
@@ -1976,11 +2941,18 @@ function saveFileFromBase64(base64Data, fileName, mimeType) {
 /**
  * Upload project cover image from base64
  */
-function uploadProjectCover(base64Data, mimeType, session) {
-  if (session && typeof session === 'object' && session.sessionToken) {
-    requirePermission(session, 'settings.edit');
+function uploadProjectCover(base64Data, mimeType, projectId, session) {
+  // รองรับทั้ง signature (base64, mimeType, projectId, session) และ legacy (base64, mimeType, session)
+  let pid = projectId;
+  let sess = session;
+  if (pid && typeof pid === 'object' && pid.sessionToken && !sess) {
+    sess = pid;
+    pid = '';
   }
-  return saveFileFromBase64(base64Data, 'project_cover_' + Date.now(), mimeType || 'image/jpeg');
+  if (sess && typeof sess === 'object' && sess.sessionToken) {
+    requirePermission(sess, 'settings.edit');
+  }
+  return saveFileFromBase64(base64Data, 'project_cover_' + Date.now(), mimeType || 'image/jpeg', pid, true);
 }
 
 /**
@@ -2053,6 +3025,7 @@ function setFileSharing(fileId) {
 const rolePermissions = {
   admin: [
     'dashboard',
+    'projects.view', 'projects.manage',
     'donations.view', 'donations.edit', 'donations.approve', 'donations.reject', 'donations.delete',
     'slip.view', 'slip.verify',
     'report.export', 'report.pdf', 'report.excel',
@@ -2062,6 +3035,7 @@ const rolePermissions = {
   ],
   staff: [
     'dashboard',
+    'projects.view',
     'donations.view', 'donations.edit', 'donations.approve', 'donations.reject',
     'slip.view', 'slip.verify',
     'report.export', 'report.pdf', 'report.excel'
@@ -2443,15 +3417,32 @@ function getEffectiveEventStatus(settings) {
 /**
  * Get public project info for landing page
  */
-function getPublicProjectInfo() {
+function getPublicProjectInfo(projectId) {
   try {
-    const settings = getSettings();
-    const stats = getDashboardStats();
-    const bankAccounts = getActiveBankAccounts();
-    const recentDonors = getRecentDonations(200);
+    const explicitId = (typeof projectId === 'string' && projectId.trim()) ? projectId.trim() : '';
+    const pid = explicitId || getDefaultProjectId();
+
+    const cacheKey = CACHE_KEYS.projectPublic(pid);
+    const cached = getCache(cacheKey);
+    if (cached) return cached;
+
+    const projectRecord = getProjectById(pid);
+    if (!projectRecord) {
+      if (explicitId) {
+        return { notFound: true };
+      }
+      return null;
+    }
+
+    const settings = getSettings(pid);
+    const stats = getDashboardStats(pid);
+    const bankAccounts = getActiveBankAccounts(pid);
+    const recentDonors = getRecentDonations(200, pid);
     
-    return {
+    const result = {
       project: {
+        projectId: pid,
+        ProjectId: pid,
         name: settings.ProjectName || 'โครงการบริจาค',
         description: settings.ProjectDescription || '',
         type: settings.ProjectType || '',
@@ -2467,7 +3458,8 @@ function getPublicProjectInfo() {
         effectiveEventStatus: getEffectiveEventStatus(settings),
         ActivityType: settings.ActivityType || 'BOTH',
         DonationChannelOnline: settings.DonationChannelOnline !== undefined ? String(settings.DonationChannelOnline) : 'true',
-        DonationChannelOnsite: settings.DonationChannelOnsite !== undefined ? String(settings.DonationChannelOnsite) : 'true'
+        DonationChannelOnsite: settings.DonationChannelOnsite !== undefined ? String(settings.DonationChannelOnsite) : 'true',
+        IsPublic: parseBooleanFlag(settings.IsPublic, true)
       },
       stats: {
         totalAmount: stats.totalAmount,
@@ -2491,6 +3483,9 @@ function getPublicProjectInfo() {
           giftQuantity: d.GiftQuantity || ''
         }))
     };
+
+    setCache(cacheKey, result);
+    return result;
   } catch (error) {
     console.error('getPublicProjectInfo error:', error);
     return null;
@@ -2645,9 +3640,11 @@ function testAutoApprove() {
 /**
  * ดึงข้อมูลสรุปผู้บริจาค (Task 2)
  */
-function getDonorsSummary(filter = {}) {
+function getDonorsSummary(filter = {}, session) {
   try {
-    const donations = getDonations();
+    const safeFilter = (filter && typeof filter === 'object' && !filter.sessionToken) ? filter : {};
+    const targetPid = String(safeFilter.projectId || safeFilter.ProjectId || '').trim();
+    const donations = getDonations(targetPid ? { projectId: targetPid } : {});
     const approvedOnly = donations.filter(d => (d.Status || '').toLowerCase() === 'approved');
     
     const donorGroups = {};
@@ -2694,8 +3691,8 @@ function getDonorsSummary(filter = {}) {
     });
     
     // Apply search filter
-    if (filter.search) {
-      const searchLower = String(filter.search).toLowerCase();
+    if (safeFilter.search) {
+      const searchLower = String(safeFilter.search).toLowerCase();
       donors = donors.filter(d => 
         d.name.toLowerCase().includes(searchLower) ||
         d.phone.includes(searchLower)
@@ -2703,14 +3700,14 @@ function getDonorsSummary(filter = {}) {
     }
     
     // Apply tab filters
-    if (filter.type === 'returning') {
+    if (safeFilter.type === 'returning') {
       donors = donors.filter(d => d.count > 1);
     }
     
     // Apply sorting
-    if (filter.type === 'top') {
+    if (safeFilter.type === 'top') {
       donors.sort((a, b) => b.totalAmount - a.totalAmount);
-    } else if (filter.type === 'recent') {
+    } else if (safeFilter.type === 'recent') {
       donors.sort((a, b) => new Date(b.lastDonationDate) - new Date(a.lastDonationDate));
     } else {
       // Default: recent
@@ -2868,12 +3865,14 @@ function generateDonationReport(options = {}, session) {
     console.log(`[Report Gen] Starting PDF Report Generation...`);
     console.log(`[Report Gen] Google Docs Template ID: ${REPORT_CONFIG.TEMPLATE_ID}`);
     
+    const safeOptions = (options && typeof options === 'object') ? options : {};
+    const pid = String(safeOptions.projectId || safeOptions.ProjectId || getDefaultProjectId()).trim();
     const now = new Date();
     const timestamp = Utilities.formatDate(now, Session.getScriptTimeZone(), 'yyyyMMdd_HHmm');
-    const fileName = `Donation_Report_${timestamp}.pdf`;
+    const fileName = `Donation_Report_${pid}_${timestamp}.pdf`;
     
     // 1. รวบรวมข้อมูลทั้งหมด
-    const reportData = collectReportData(options);
+    const reportData = collectReportData({ ...safeOptions, projectId: pid });
     
     // 2. คัดลอก Template Google Docs
     const templateFile = DriveApp.getFileById(REPORT_CONFIG.TEMPLATE_ID);
@@ -2935,7 +3934,7 @@ function cleanupExpiredDonationReports() {
   try {
     const cutoff = new Date(Date.now() - REPORT_CONFIG.RETENTION_DAYS * 24 * 60 * 60 * 1000);
     const files = getOrCreateReportFolder().getFiles();
-    const reportNamePattern = /^Donation_Report_\d{8}_\d{4}\.pdf$/;
+    const reportNamePattern = /^Donation_Report_(?:[A-Za-z0-9-]+_)?\d{8}_\d{4}\.pdf$/;
     let trashedCount = 0;
     let retainedCount = 0;
     let failedCount = 0;
@@ -3002,32 +4001,34 @@ function setupDonationReportCleanupTrigger() {
  * รวบรวมและจัดรูปแบบข้อมูลสำหรับสร้างรายงาน
  */
 function collectReportData(options) {
-  const settings = getSettings();
-  const dashboard = getDashboardDataAll();
-  let donations = getDonations();
+  const safeOptions = (options && typeof options === 'object') ? options : {};
+  const pid = String(safeOptions.projectId || safeOptions.ProjectId || getDefaultProjectId()).trim();
+  const settings = getSettings(pid);
+  const dashboard = getDashboardDataAll(pid);
+  let donations = getDonations({ projectId: pid });
   
   // กรองข้อมูลช่วงเวลา
   let startDateText = 'ตั้งแต่เริ่มโครงการ';
   let endDateText = 'ปัจจุบัน';
   
-  if (options.startDate) {
-    const start = new Date(options.startDate);
+  if (safeOptions.startDate) {
+    const start = new Date(safeOptions.startDate);
     start.setHours(0, 0, 0, 0);
     donations = donations.filter(d => {
       const date = d.TransferDate ? new Date(d.TransferDate) : new Date(d.Timestamp);
       return date >= start;
     });
-    startDateText = formatThaiDate(options.startDate);
+    startDateText = formatThaiDate(safeOptions.startDate);
   }
   
-  if (options.endDate) {
-    const end = new Date(options.endDate);
+  if (safeOptions.endDate) {
+    const end = new Date(safeOptions.endDate);
     end.setHours(23, 59, 59, 999);
     donations = donations.filter(d => {
       const date = d.TransferDate ? new Date(d.TransferDate) : new Date(d.Timestamp);
       return date <= end;
     });
-    endDateText = formatThaiDate(options.endDate);
+    endDateText = formatThaiDate(safeOptions.endDate);
   }
   
   // เรียงข้อมูลผู้บริจาคใหม่ ตามวันที่ทำรายการ (เก่าไปใหม่) สำหรับหน้ารายละเอียด
@@ -3037,11 +4038,11 @@ function collectReportData(options) {
     return dateA - dateB;
   });
   
-  const reportPeriod = options.startDate || options.endDate 
+  const reportPeriod = safeOptions.startDate || safeOptions.endDate 
     ? `${startDateText} ถึง ${endDateText}`
     : 'ข้อมูลทั้งหมด ณ ปัจจุบัน';
     
-  const topDonorsLimit = getTopDonors(10);
+  const topDonorsLimit = getTopDonors(10, pid);
   
   const approvedFiltered = donations.filter(d => (d.Status || '').toLowerCase() === 'approved');
   const eventPeriodAmount = approvedFiltered
@@ -3084,8 +4085,8 @@ function collectReportData(options) {
     contactPosition: settings.ContactPosition || '-',
     contactOrganization: settings.ContactOrganization || '-',
     contactAttendanceType: settings.ContactAttendanceType || '-',
-    note: options.note || '-',
-    publicUrl: 'https://donation-system-beige.vercel.app',
+    note: safeOptions.note || '-',
+    publicUrl: `https://donation-system-beige.vercel.app/?project=${encodeURIComponent(pid)}`,
     chartData: dashboard.chartData || null,
     donations: donations,
     settings: settings,
@@ -3165,7 +4166,7 @@ function replaceImagePlaceholders(presentation, reportData, options) {
   
   // 4. QR Code
   if (slide2) {
-    const qrBlob = getQRCodeBlob();
+    const qrBlob = getQRCodeBlob(reportData.publicUrl);
     if (qrBlob) {
       replaceImagePlaceholder(slide2, '{{QR_CODE}}', qrBlob);
     } else {
@@ -3400,7 +4401,7 @@ function getReportUsableWidthPt() {
 function getReportImageBlobs(data, options) {
   options = options || {};
   const projectImageBlob = getValidatedReportImageBlob(getLogoBlob(data.settings), 'PROJECT_IMAGE');
-  const qrBlob = getValidatedReportImageBlob(getQRCodeBlob(), 'QR_CODE');
+  const qrBlob = getValidatedReportImageBlob(getQRCodeBlob(data.publicUrl), 'QR_CODE');
   let chartBlob = null;
 
   if (hasSufficientReportChartData(data)) {
@@ -3803,7 +4804,7 @@ function replaceDocumentImagePlaceholders(document, reportData, options) {
   const logoBlob = getLogoBlob(reportData.settings);
   const projectImageBlob = getLogoBlob(reportData.settings);
   const chartBlob = options.chartImageBase64 ? getBlobFromBase64(options.chartImageBase64, 'chart.png') : null;
-  const qrBlob = getQRCodeBlob();
+  const qrBlob = getQRCodeBlob(reportData.publicUrl);
   
   replaceDocumentInlineImage(body, 'LOGO', logoBlob, 80, 80, '');
   replaceDocumentInlineImage(body, '{{PROJECT_IMAGE}}', projectImageBlob, 420, 180, 'ไม่มีรูปภาพโครงการ');
@@ -4503,38 +5504,19 @@ function getLogoBlob(settings) {
 }
 
 /**
- * ค้นหาหรือสร้าง QR Code จากข้อมูลบัญชี PromptPay
+ * สร้าง Website QR Code แบบไดนามิกจาก URL ของหน้าเว็บไซต์โครงการ (publicUrl)
  */
-function getQRCodeBlob() {
+function getQRCodeBlob(publicUrl) {
   try {
-    const activeAccounts = getActiveBankAccounts();
-    if (activeAccounts && activeAccounts.length > 0) {
-      const account = activeAccounts[0];
-      let qrUrl = '';
-      
-      if (account.QRCodeUrl && account.QRCodeUrl.startsWith('http')) {
-        qrUrl = account.QRCodeUrl;
-      } else if (account.PromptPayId) {
-        qrUrl = 'https://promptpay.io/' + String(account.PromptPayId).trim() + '.png';
-      }
-      
-      if (qrUrl) {
-        let cleanUrl = qrUrl;
-        if (qrUrl.indexOf('drive.google.com') !== -1) {
-          const match = qrUrl.match(/id=([^&]+)/) || qrUrl.match(/\/file\/d\/([^/]+)/);
-          if (match && match[1]) {
-            cleanUrl = 'https://docs.google.com/uc?export=download&id=' + match[1];
-          }
-        }
-        
-        const resp = UrlFetchApp.fetch(cleanUrl, { muteHttpExceptions: true });
-        if (resp.getResponseCode() === 200) {
-          return resp.getBlob();
-        }
-      }
+    const targetUrl = String(publicUrl || 'https://donation-system-beige.vercel.app').trim();
+    const qrApiUrl = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&format=png&margin=10&data=${encodeURIComponent(targetUrl)}`;
+    const resp = UrlFetchApp.fetch(qrApiUrl, { muteHttpExceptions: true });
+    if (resp.getResponseCode() === 200) {
+      return resp.getBlob().setName('website-qr.png');
     }
+    console.warn('[Report Gen] Website QR API returned status:', resp.getResponseCode());
   } catch (e) {
-    console.error('Error fetching QR code:', e);
+    console.error('Error generating Website QR code:', e);
   }
   return null;
 }
