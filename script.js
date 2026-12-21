@@ -361,6 +361,21 @@
         }
     }
 
+    function isOnlineChannelEnabled(settings) {
+        return !(settings && String(settings.DonationChannelOnline) === 'false');
+    }
+
+    function updateAdminOnsiteButton() {
+        const btn = document.getElementById('btnAdminOnsiteDonation');
+        if (!btn) return;
+        const role = String(AppState.session?.role || '').toLowerCase();
+        const perms = AppState.session?.permissions;
+        const canEdit = role === 'admin' || role === 'staff' || (Array.isArray(perms) && perms.includes('donations.edit'));
+        const onsiteEnabled = !(AppState.settings && String(AppState.settings.DonationChannelOnsite) === 'false');
+        const status = String(AppState.settings?.effectiveEventStatus || AppState.settings?.EventStatus || 'OPEN').toUpperCase();
+        btn.style.display = (canEdit && onsiteEnabled && status !== 'CLOSED') ? '' : 'none';
+    }
+
     // ===== DATA LOADING =====
     async function loadPublicData() {
         try {
@@ -369,6 +384,9 @@
                 AppState.settings = data.project;
                 AppState.bankAccounts = data.bankAccounts;
                 renderPublicPage(data);
+                if (AppState.isAdmin) {
+                    updateAdminOnsiteButton();
+                }
             }
         } catch (error) {
             console.error('loadPublicData error:', error);
@@ -413,6 +431,7 @@
             showLoading('กำลังโหลดรายการบริจาค...');
             AppState.donations = await callApi('getDonations', filter);
             renderDonationsList(AppState.donations);
+            updateAdminOnsiteButton();
         } catch (error) {
             console.error('loadDonations error:', error);
             showToast('เกิดข้อผิดพลาดในการโหลดข้อมูล', 'error');
@@ -437,6 +456,7 @@
             const settings = await callApi('getSettings');
             AppState.settings = settings || {};
             renderSettingsForm(AppState.settings);
+            updateAdminOnsiteButton();
             await loadBankAccounts();
         } catch (error) {
             console.error('loadSettings error:', error);
@@ -658,12 +678,27 @@
             // Set up form fields for OPEN phase
             setupDonationFormForStatus('OPEN');
         }
+
+        if (status !== 'CLOSED' && !isOnlineChannelEnabled(project)) {
+            if (navCtaBtn) navCtaBtn.style.display = 'none';
+            if (heroCtaBtn) heroCtaBtn.style.display = 'none';
+            if (bannerEl) {
+                bannerEl.className = 'status-banner closed';
+                bannerEl.innerHTML = '🏢 โครงการนี้ปิดรับบริจาคผ่านช่องทาง Online (เปิดรับบริจาคเฉพาะหน้างาน Onsite)';
+                bannerEl.style.display = '';
+            }
+        }
     }
 
     function setupDonationFormForStatus(status) {
         const attendanceContainer = document.getElementById('attendanceTypeContainer');
+        const attendanceOptions = document.getElementById('attendanceTypeOptions');
+        const attendanceFixedInfo = document.getElementById('attendanceFixedInfo');
+        const attendanceFixedIcon = document.getElementById('attendanceFixedIcon');
+        const attendanceFixedText = document.getElementById('attendanceFixedText');
         const onsiteInput = document.querySelector('input[name="AttendanceType"][value="Onsite"]');
         const onlineInput = document.querySelector('input[name="AttendanceType"][value="Online"]');
+        const activityType = String(AppState.settings?.ActivityType || 'BOTH').toUpperCase();
         
         const contributionContainer = document.getElementById('contributionTypeContainer');
         const prevRefContainer = document.getElementById('previousReferenceContainer');
@@ -682,6 +717,7 @@
         
         if (status === 'POST_EVENT') {
             if (attendanceContainer) attendanceContainer.style.display = 'none';
+            if (attendanceFixedInfo) attendanceFixedInfo.style.display = 'none';
             if (onsiteInput) onsiteInput.required = false;
             if (onlineInput) onlineInput.required = false;
             if (contributionContainer) contributionContainer.style.display = '';
@@ -706,12 +742,56 @@
                 if (prevRefContainer) prevRefContainer.style.display = 'none';
             }
         } else {
-            if (attendanceContainer) attendanceContainer.style.display = '';
-            if (onsiteInput) onsiteInput.required = true;
-            if (onlineInput) onlineInput.required = true;
             if (contributionContainer) contributionContainer.style.display = 'none';
             if (prevRefContainer) prevRefContainer.style.display = 'none';
             if (prevRefInput) prevRefInput.value = '';
+
+            if (activityType === 'NONE') {
+                if (attendanceContainer) attendanceContainer.style.display = 'none';
+                if (attendanceFixedInfo) attendanceFixedInfo.style.display = 'none';
+                if (onsiteInput) {
+                    onsiteInput.required = false;
+                    onsiteInput.checked = false;
+                }
+                if (onlineInput) {
+                    onlineInput.required = false;
+                    onlineInput.checked = false;
+                }
+            } else if (activityType === 'ONSITE') {
+                if (attendanceContainer) attendanceContainer.style.display = '';
+                if (attendanceOptions) attendanceOptions.style.display = 'none';
+                if (onsiteInput) {
+                    onsiteInput.required = false;
+                    onsiteInput.checked = true;
+                }
+                if (onlineInput) {
+                    onlineInput.required = false;
+                    onlineInput.checked = false;
+                }
+                if (attendanceFixedInfo) attendanceFixedInfo.style.display = 'flex';
+                if (attendanceFixedIcon) attendanceFixedIcon.textContent = '🏢';
+                if (attendanceFixedText) attendanceFixedText.textContent = 'การเข้าร่วมกิจกรรม: Onsite';
+            } else if (activityType === 'ONLINE') {
+                if (attendanceContainer) attendanceContainer.style.display = '';
+                if (attendanceOptions) attendanceOptions.style.display = 'none';
+                if (onsiteInput) {
+                    onsiteInput.required = false;
+                    onsiteInput.checked = false;
+                }
+                if (onlineInput) {
+                    onlineInput.required = false;
+                    onlineInput.checked = true;
+                }
+                if (attendanceFixedInfo) attendanceFixedInfo.style.display = 'flex';
+                if (attendanceFixedIcon) attendanceFixedIcon.textContent = '💻';
+                if (attendanceFixedText) attendanceFixedText.textContent = 'การเข้าร่วมกิจกรรม: Online';
+            } else {
+                if (attendanceContainer) attendanceContainer.style.display = '';
+                if (attendanceOptions) attendanceOptions.style.display = 'flex';
+                if (attendanceFixedInfo) attendanceFixedInfo.style.display = 'none';
+                if (onsiteInput) onsiteInput.required = true;
+                if (onlineInput) onlineInput.required = true;
+            }
         }
     }
 
@@ -1228,6 +1308,9 @@
         setInputValue('CacheTTL', settings.CacheTTL || '');
         setInputValue('EventStatus', settings.EventStatus || 'OPEN');
         setCheckboxValue('AutoUpdateEventStatus', toBoolean(settings.AutoUpdateEventStatus));
+        setInputValue('ActivityType', settings.ActivityType || 'BOTH');
+        setCheckboxValue('DonationChannelOnline', settings.DonationChannelOnline === undefined || settings.DonationChannelOnline === null || settings.DonationChannelOnline === '' ? true : toBoolean(settings.DonationChannelOnline));
+        setCheckboxValue('DonationChannelOnsite', settings.DonationChannelOnsite === undefined || settings.DonationChannelOnsite === null || settings.DonationChannelOnsite === '' ? true : toBoolean(settings.DonationChannelOnsite));
 
         // Render project cover preview
         const coverUrl = settings.ProjectCoverUrl || '';
@@ -1285,7 +1368,10 @@
             ContactEmail: getInputValue('ContactEmail'),
             ContactAttendanceType: getInputValue('ContactAttendanceType'),
             EventStatus: getInputValue('EventStatus'),
-            AutoUpdateEventStatus: getCheckboxValue('AutoUpdateEventStatus')
+            AutoUpdateEventStatus: getCheckboxValue('AutoUpdateEventStatus'),
+            ActivityType: getInputValue('ActivityType') || 'BOTH',
+            DonationChannelOnline: getCheckboxValue('DonationChannelOnline'),
+            DonationChannelOnsite: getCheckboxValue('DonationChannelOnsite')
         };
     }
 
@@ -1293,6 +1379,9 @@
     function navigateTo(page) {
         if (page === 'donate' && AppState.settings && AppState.settings.effectiveEventStatus === 'CLOSED') {
             showToast('ขออภัย โครงการนี้ปิดรับการสนับสนุนแล้ว', 'error');
+            page = 'public';
+        } else if (page === 'donate' && !isOnlineChannelEnabled(AppState.settings)) {
+            showToast('ขออภัย โครงการนี้ปิดรับบริจาคผ่านช่องทาง Online', 'error');
             page = 'public';
         }
 
@@ -1925,6 +2014,7 @@
             renderSettingsForm(AppState.settings);
 
             await loadPublicData();
+            updateAdminOnsiteButton();
 
             if (AppState.currentAdminPage === 'dashboard') {
                 await loadDashboardData();
@@ -2149,7 +2239,14 @@
         }
 
         if (!isPostEvent) {
-            if (!data.AttendanceType) {
+            const activityType = String(AppState.settings?.ActivityType || 'BOTH').toUpperCase();
+            if (activityType === 'NONE') {
+                data.AttendanceType = '-';
+            } else if (activityType === 'ONSITE') {
+                data.AttendanceType = 'Onsite';
+            } else if (activityType === 'ONLINE') {
+                data.AttendanceType = 'Online';
+            } else if (!data.AttendanceType) {
                 showAlert('กรุณาเลือกรูปแบบการเข้าร่วมกิจกรรม', '', 'warning');
                 return;
             }
