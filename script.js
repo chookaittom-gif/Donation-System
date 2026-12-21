@@ -77,7 +77,10 @@
                 navigateAdmin('dashboard');
                 showToast('ยินดีต้อนรับกลับ, ' + AppState.session.displayName, 'success');
             } else if (AppState.currentProjectId) {
-                const found = await loadPublicData(AppState.currentProjectId);
+                const [found] = await Promise.all([
+                    loadPublicData(AppState.currentProjectId),
+                    loadPublicProjects()
+                ]);
                 if (found) {
                     navigateTo(window.location.hash === '#donate' ? 'donate' : 'public');
                 }
@@ -87,8 +90,7 @@
                     showAdminLogin();
                 }
             } else {
-                await loadPublicProjects();
-                navigateTo('projectList');
+                await showProjectListOrSingle({ allowDonateHash: true });
                 if (hasValidSession) {
                     loadAdminProjects();
                 } else if (window.location.hash === '#admin') {
@@ -422,12 +424,36 @@
         return { cls: 'open', label: '🟢 เปิดรับบริจาค' };
     }
 
+    function updateBackToProjectsVisibility() {
+        const showBack = Array.isArray(AppState.publicProjects) && AppState.publicProjects.length > 1;
+        document.querySelectorAll('.nav-back-projects-btn').forEach(btn => {
+            btn.style.display = showBack ? '' : 'none';
+        });
+    }
+
+    async function showProjectListOrSingle({ allowDonateHash = false } = {}) {
+        await loadPublicProjects();
+        if (AppState.publicProjects.length === 1 && AppState.publicProjects[0]?.ProjectId) {
+            const singleId = String(AppState.publicProjects[0].ProjectId).trim();
+            AppState.currentProjectId = singleId;
+            const donateHash = allowDonateHash && window.location.hash === '#donate' ? '#donate' : '';
+            history.replaceState({ projectId: singleId }, '', '/?project=' + encodeURIComponent(singleId) + donateHash);
+            const found = await loadPublicData(singleId);
+            if (found) {
+                navigateTo(donateHash ? 'donate' : 'public');
+            }
+            return;
+        }
+        navigateTo('projectList');
+    }
+
     async function loadPublicProjects() {
         const grid = document.getElementById('publicProjectsGrid');
         try {
             const response = await callApi('getPublicProjects');
             const list = Array.isArray(response) ? response : (response?.projects || []);
             AppState.publicProjects = list;
+            updateBackToProjectsVisibility();
             renderPublicProjectsGrid(list);
         } catch (error) {
             console.error('loadPublicProjects error:', error);
@@ -538,8 +564,7 @@
         try {
             AppState.currentProjectId = null;
             history.pushState({}, '', '/');
-            await loadPublicProjects();
-            navigateTo('projectList');
+            await showProjectListOrSingle();
             window.scrollTo(0, 0);
         } catch (error) {
             console.error('navigateToProjectList error:', error);
@@ -557,8 +582,7 @@
                 showToast('ไม่พบโครงการที่ระบุ', 'warning');
                 AppState.currentProjectId = null;
                 history.replaceState({}, '', '/');
-                await loadPublicProjects();
-                navigateTo('projectList');
+                await showProjectListOrSingle();
                 return false;
             }
             if (data) {
@@ -1730,8 +1754,7 @@
             }
         } else {
             AppState.currentProjectId = null;
-            await loadPublicProjects();
-            navigateTo('projectList');
+            await showProjectListOrSingle();
         }
     }
 
