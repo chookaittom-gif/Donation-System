@@ -315,6 +315,15 @@
             'saveUser',
             'deleteUser',
             'uploadProjectCover',
+            'getDonations',
+            'getDonorsSummary',
+            'getDashboardDataAll',
+            'getDashboardStats',
+            'getChartData',
+            'getRecentDonations',
+            'getTopDonors',
+            'getSlipImage',
+            'revokePublicAccessOnExistingSlips',
             'getProjects',
             'createProject',
             'updateProject',
@@ -1091,25 +1100,25 @@
                 color: white;
             ">
                 <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 16px;">
-                    <div class="bank-logo-badge" style="background-color: white; color: ${bankColor}; width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 0.85rem; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
-                        ${(primaryAccount.bankCode || primaryAccount.BankCode || 'OTHER').substring(0, 2)}
+                    <div class="bank-logo-badge" style="background-color: white; color: ${escapeHtml(bankColor)}; width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 0.85rem; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                        ${escapeHtml((primaryAccount.bankCode || primaryAccount.BankCode || 'OTHER').substring(0, 2))}
                     </div>
-                    <div style="font-size: 1.1rem; font-weight: 600;">${bankName}</div>
+                    <div style="font-size: 1.1rem; font-weight: 600;">${escapeHtml(bankName)}</div>
                 </div>
-                <div style="font-size: 0.9rem; font-weight: 500; margin-bottom: 8px;">ชื่อบัญชี: ${accountName}</div>
-                <div style="font-size: 1.4rem; font-weight: 700; letter-spacing: 1px; margin-bottom: 8px;">
-                    ${formatAccountNumber(accountNumber)}
-                    <button class="copy-btn" onclick="copyToClipboard('${accountNumber}')" 
-                        style="background: rgba(255,255,255,0.2); border: none; padding: 4px 8px; border-radius: 4px; cursor: pointer; color: white; font-size: 0.8rem; margin-left: 8px;" 
+                <div style="font-size: 0.9rem; font-weight: 500; margin-bottom: 8px; overflow-wrap: anywhere;">ชื่อบัญชี: ${escapeHtml(accountName)}</div>
+                <div style="font-size: 1.4rem; font-weight: 700; letter-spacing: 1px; margin-bottom: 8px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; word-break: break-word;">
+                    <span>${escapeHtml(formatAccountNumber(accountNumber))}</span>
+                    <button class="copy-btn" onclick="copyToClipboard('${escapeHtml(accountNumber)}')" 
+                        style="background: rgba(255,255,255,0.2); border: none; padding: 4px 8px; border-radius: 4px; cursor: pointer; color: white; font-size: 0.8rem;" 
                         title="คัดลอกเลขบัญชี">📋</button>
                 </div>
-                <div style="font-size: 0.75rem; opacity: 0.8; display: flex; gap: 16px; margin-bottom: 16px;">
-                    <span>สาขา: ${branch}</span>
-                    <span>ประเภท: ${getAccountTypeText(accountType)}</span>
+                <div style="font-size: 0.75rem; opacity: 0.8; display: flex; flex-wrap: wrap; gap: 6px 16px; margin-bottom: 16px;">
+                    <span>สาขา: ${escapeHtml(branch)}</span>
+                    <span>ประเภท: ${escapeHtml(getAccountTypeText(accountType))}</span>
                 </div>
                 ${qrCodeUrl ? `
-                <div class="sidebar-qr-container" style="text-align: center; background: white; padding: 12px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); display: flex; flex-direction: column; align-items: center; justify-content: center; margin: 0 auto; width: fit-content;">
-                    <img src="${qrCodeUrl}" alt="QR Code พร้อมเพย์" class="sidebar-qr-image" style="object-fit: contain; border-radius: 8px;">
+                <div class="sidebar-qr-container" style="text-align: center; background: white; padding: 12px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); display: flex; flex-direction: column; align-items: center; justify-content: center; margin: 0 auto; width: fit-content; max-width: 100%;">
+                    <img src="${escapeHtml(qrCodeUrl)}" alt="QR Code พร้อมเพย์" class="sidebar-qr-image" style="object-fit: contain; border-radius: 8px; max-width: 100%; height: auto;">
                     <div class="qr-label" style="color: #333; font-size: 0.75rem; margin-top: 8px; font-weight: 600;">สแกน QR เพื่อโอนเงิน</div>
                 </div>
                 ` : ''}
@@ -1306,29 +1315,29 @@
 
         tbody.innerHTML = donations.map(d => `
     <tr>
-      <td>${d.TimestampFormatted || ''}</td>
-      <td>
+      <td data-label="วันที่/เวลา">${escapeHtml(d.TimestampFormatted || '')}</td>
+      <td data-label="ชื่อผู้บริจาค">
         <div class="d-flex align-center gap-sm">
-          <div class="donor-avatar" style="width: 32px; height: 32px; font-size: 0.8rem; background: ${d.BankColor}20; color: ${d.BankColor}">
-            ${(d.DonorName || 'ไ').charAt(0)}
+          <div class="donor-avatar" style="width: 32px; height: 32px; font-size: 0.8rem; flex-shrink: 0; background: ${escapeHtml(d.BankColor)}20; color: ${escapeHtml(d.BankColor)}">
+            ${escapeHtml((d.DonorName || 'ไ').charAt(0))}
           </div>
-          ${d.DonorName || 'ไม่ประสงค์ออกนาม'}
+          <span>${escapeHtml(d.DonorName || 'ไม่ประสงค์ออกนาม')}</span>
         </div>
       </td>
-      <td>
-        ${d.SlipUrl ? `<button onclick="viewSlip('${d.SlipUrl}')" class="btn btn-sm btn-secondary">🖼️ ดูสลิป</button>` : '-'}
+      <td data-label="หลักฐาน">
+        ${(d.SlipFileId || d.SlipUrl) ? `<button onclick="viewSlip('${escapeHtml(d.SlipFileId || d.SlipUrl)}')" class="btn btn-sm btn-secondary">🖼️ ดูสลิป</button>` : '-'}
       </td>
-      <td><strong>฿${formatNumber(d.Amount)}</strong></td>
-      <td>
-        <span class="status-badge ${d.Status}">
+      <td data-label="จำนวนเงิน"><strong>฿${formatNumber(d.Amount)}</strong></td>
+      <td data-label="สถานะ">
+        <span class="status-badge ${escapeHtml(d.Status)}">
           ${getStatusText(d.Status)}
         </span>
       </td>
-      <td>
+      <td data-label="จัดการ">
         <div class="actions">
           ${d.Status === 'pending' ? `
-            <button class="action-btn approve" onclick="approveDonation('${d.ID}')" title="อนุมัติ">✓</button>
-            <button class="action-btn reject" onclick="rejectDonation('${d.ID}')" title="ปฏิเสธ">✗</button>
+            <button class="action-btn approve" onclick="approveDonation('${escapeHtml(d.ID)}')" title="อนุมัติ">✓</button>
+            <button class="action-btn reject" onclick="rejectDonation('${escapeHtml(d.ID)}')" title="ปฏิเสธ">✗</button>
           ` : ''}
         </div>
       </td>
@@ -1350,11 +1359,11 @@
         container.innerHTML = donors.map((donor, index) => `
     <div class="donor-item">
       <div class="donor-avatar" style="background-color: ${colors[index % colors.length]}20; color: ${colors[index % colors.length]}">
-        ${(donor.name || 'ไ').charAt(0).toUpperCase()}
+        ${escapeHtml((donor.name || 'ไ').charAt(0).toUpperCase())}
       </div>
       <div class="donor-info">
-        <div class="donor-name">${donor.name}</div>
-        <div class="donor-time">${donor.lastDonationFormatted || ''}</div>
+        <div class="donor-name">${escapeHtml(donor.name)}</div>
+        <div class="donor-time">${escapeHtml(donor.lastDonationFormatted || '')}</div>
       </div>
       <div class="donor-amount">+฿${formatNumber(donor.total)}</div>
     </div>
@@ -1384,45 +1393,45 @@
 
         tbody.innerHTML = donations.map(d => `
     <tr>
-      <td>${d.TimestampFormatted || ''}</td>
-      <td>
+      <td data-label="วันที่/เวลา">${escapeHtml(d.TimestampFormatted || '')}</td>
+      <td data-label="ชื่อผู้บริจาค">
         <div>
-          <strong>${d.DonorName || 'ไม่ประสงค์ออกนาม'}</strong>
-          <div class="text-muted" style="font-size: 0.8rem">${d.DonorPhone || '-'}</div>
+          <strong>${escapeHtml(d.DonorName || 'ไม่ประสงค์ออกนาม')}</strong>
+          <div class="text-muted" style="font-size: 0.8rem">${escapeHtml(d.DonorPhone || '-')}</div>
           <div style="margin-top: 4px; display: flex; flex-direction: column; gap: 2px; align-items: flex-start;">
               <span class="phase-badge ${d.DonationPhase === 'POST_EVENT' ? 'post-event' : 'event-period'}">
                   ${d.DonationPhase === 'POST_EVENT' ? 'หลังจบกิจกรรม' : 'กิจกรรมหลัก'}
               </span>
               ${d.ContributionType === 'ADDITIONAL' ? `
                   <span class="phase-badge post-event" style="background-color: #f3e8ff; color: #7e22ce;">สนับสนุนเพิ่มเติม</span>
-                  ${d.PreviousDonationReference ? `<div class="ref-text" title="อ้างอิง: ${d.PreviousDonationReference}">🔗 ${d.PreviousDonationReference}</div>` : ''}
+                  ${d.PreviousDonationReference ? `<div class="ref-text" title="อ้างอิง: ${escapeHtml(d.PreviousDonationReference)}">🔗 ${escapeHtml(d.PreviousDonationReference)}</div>` : ''}
               ` : ''}
           </div>
         </div>
       </td>
-      <td>
+      <td data-label="ธนาคาร">
         ${String(d.PaymentMethod || '').toUpperCase() === 'GIFT'
             ? '<span style="color: #E91E63; font-weight: 500;">🎁 มอบของขวัญ</span>'
-            : `<span style="color: ${d.BankColor}">${escapeHtml(d.BankDisplayName || d.BankCode)}</span>`}
+            : `<span style="color: ${escapeHtml(d.BankColor)}">${escapeHtml(d.BankDisplayName || d.BankCode)}</span>`}
       </td>
-      <td>
-        ${d.SlipUrl
-            ? `<button onclick="viewSlip('${d.SlipUrl}')" class="btn btn-sm btn-secondary">${String(d.PaymentMethod || '').toUpperCase() === 'GIFT' ? '🖼️ ดูรูปของขวัญ' : '🖼️ ดูสลิป'}</button>`
+      <td data-label="หลักฐาน">
+        ${(d.SlipFileId || d.SlipUrl)
+            ? `<button onclick="viewSlip('${escapeHtml(d.SlipFileId || d.SlipUrl)}')" class="btn btn-sm btn-secondary">${String(d.PaymentMethod || '').toUpperCase() === 'GIFT' ? '🖼️ ดูรูปของขวัญ' : '🖼️ ดูสลิป'}</button>`
             : '-'}
       </td>
-      <td><strong>${String(d.PaymentMethod || '').toUpperCase() === 'GIFT'
+      <td data-label="จำนวนเงิน"><strong>${String(d.PaymentMethod || '').toUpperCase() === 'GIFT'
             ? formatDonorAmountOrGift(d)
             : '฿' + formatNumber(d.Amount)}</strong></td>
-      <td>
-        <span class="status-badge ${d.Status}">
+      <td data-label="สถานะ">
+        <span class="status-badge ${escapeHtml(d.Status)}">
           ${getStatusText(d.Status)}
         </span>
       </td>
-      <td>
+      <td data-label="จัดการ">
         <div class="actions">
           ${d.Status === 'pending' ? `
-            <button class="action-btn approve" onclick="approveDonation('${d.ID}')" title="อนุมัติ">✓</button>
-            <button class="action-btn reject" onclick="rejectDonation('${d.ID}')" title="ปฏิเสธ">✗</button>
+            <button class="action-btn approve" onclick="approveDonation('${escapeHtml(d.ID)}')" title="อนุมัติ">✓</button>
+            <button class="action-btn reject" onclick="rejectDonation('${escapeHtml(d.ID)}')" title="ปฏิเสธ">✗</button>
           ` : ''}
           <button class="action-btn" onclick="viewDonation('${d.ID}')" title="ดูรายละเอียด" style="background: var(--info-light); color: var(--info-color);">👁</button>
           ${role === 'admin' ? `
@@ -1461,21 +1470,21 @@
             return `
                 <div class="bank-account-item">
                     <div class="bank-account-info">
-                        <div class="bank-account-icon" style="background-color: ${bankColor}">
-                            ${bankCode.substring(0, 2)}
+                        <div class="bank-account-icon" style="background-color: ${escapeHtml(bankColor)}">
+                            ${escapeHtml(bankCode.substring(0, 2))}
                         </div>
                         <div class="bank-account-details">
-                            <h4>${bankName}</h4>
-                            <p>${formatAccountNumber(accountNumber)} - ${accountName}</p>
+                            <h4>${escapeHtml(bankName)}</h4>
+                            <p>${escapeHtml(formatAccountNumber(accountNumber))} - ${escapeHtml(accountName)}</p>
                         </div>
                     </div>
                     <div class="bank-account-actions">
                         <label class="toggle-label">
-                            <input type="checkbox" class="toggle-input" ${isActive ? 'checked' : ''} onchange="toggleBankAccount('${acc.ID}', this.checked)">
+                            <input type="checkbox" class="toggle-input" ${isActive ? 'checked' : ''} onchange="toggleBankAccount('${escapeHtml(acc.ID)}', this.checked)">
                             <span class="toggle-switch"></span>
                         </label>
-                        <button type="button" class="btn btn-sm btn-secondary" onclick="editBankAccount('${acc.ID}')">แก้ไข</button>
-                        <button type="button" class="btn btn-sm btn-danger" onclick="deleteBankAccount('${acc.ID}')">ลบ</button>
+                        <button type="button" class="btn btn-sm btn-secondary" onclick="editBankAccount('${escapeHtml(acc.ID)}')">แก้ไข</button>
+                        <button type="button" class="btn btn-sm btn-danger" onclick="deleteBankAccount('${escapeHtml(acc.ID)}')">ลบ</button>
                     </div>
                 </div>
             `;
@@ -2064,17 +2073,28 @@
         }
     }
 
-    function viewSlip(url) {
-        if (!url) return;
-        Swal.fire({
-            title: 'หลักฐานการโอนเงิน',
-            imageUrl: url,
-            imageAlt: 'สลิปโอนเงิน',
-            imageHeight: 500,
-            imageWidth: 'auto',
-            confirmButtonText: 'ปิด',
-            confirmButtonColor: 'var(--primary-color, #4CAF50)'
-        });
+    async function viewSlip(urlOrId) {
+        if (!urlOrId) return;
+        showLoading('กำลังโหลดหลักฐาน...');
+        try {
+            const result = await callApi('getSlipImage', urlOrId);
+            if (!result || !result.success || !result.dataUrl) {
+                showAlert('ไม่สามารถเปิดหลักฐานได้', result?.message || 'กรุณาเข้าสู่ระบบใหม่อีกครั้ง', 'error');
+                return;
+            }
+            Swal.fire({
+                title: 'หลักฐานการโอนเงิน',
+                imageUrl: result.dataUrl,
+                imageAlt: 'สลิปโอนเงิน',
+                customClass: { image: 'swal-slip-image' },
+                confirmButtonText: 'ปิด',
+                confirmButtonColor: 'var(--primary-color, #4CAF50)'
+            });
+        } catch (error) {
+            showAlert('ไม่สามารถเปิดหลักฐานได้', error.message || 'เกิดข้อผิดพลาด', 'error');
+        } finally {
+            hideLoading();
+        }
     }
 
     async function viewDonation(id) {
@@ -2110,7 +2130,7 @@
         <p><strong>วันที่โอน:</strong> ${escapeHtml(donation.TransferDateFormatted || '-')}</p>
         `}
         <p><strong>สถานะ:</strong> <span class="status-badge ${donation.Status}">${getStatusText(donation.Status)}</span></p>
-        ${donation.SlipUrl ? `<p><strong>${isGift ? 'รูปของขวัญ' : 'สลิป'}:</strong> <button onclick="viewSlip('${donation.SlipUrl}')" class="btn btn-sm btn-secondary" style="margin-left: 5px;">${isGift ? '🖼️ ดูรูปของขวัญ' : '🖼️ ดูสลิป'}</button></p>` : ''}
+        ${(donation.SlipFileId || donation.SlipUrl) ? `<p><strong>${isGift ? 'รูปของขวัญ' : 'สลิป'}:</strong> <button onclick="viewSlip('${escapeHtml(donation.SlipFileId || donation.SlipUrl)}')" class="btn btn-sm btn-secondary" style="margin-left: 5px;">${isGift ? '🖼️ ดูรูปของขวัญ' : '🖼️ ดูสลิป'}</button></p>` : ''}
         ${donation.Note ? `<p><strong>หมายเหตุ:</strong> ${escapeHtml(donation.Note)}</p>` : ''}
       </div>
     `,
@@ -2570,19 +2590,22 @@
                 if (giftFile) {
                     const base64 = await fileToBase64(giftFile);
                     const uploadResult = await callApi('saveFileFromBase64', base64, giftFile.name, giftFile.type, AppState.currentProjectId);
-                    if (uploadResult.success) {
-                        data.SlipFileId = uploadResult.fileId;
-                        data.SlipUrl = uploadResult.fileUrl;
+                    if (!uploadResult || !uploadResult.success) {
+                        showAlert('อัปโหลดรูปไม่สำเร็จ', uploadResult?.message || 'กรุณาลองใหม่อีกครั้ง', 'error');
+                        return;
                     }
+                    data.SlipFileId = uploadResult.fileId;
+                    data.SlipUrl = uploadResult.fileUrl;
                 }
             } else if (AppState.uploadedFile) {
                 const base64 = await fileToBase64(AppState.uploadedFile);
                 const uploadResult = await callApi('saveFileFromBase64', base64, AppState.uploadedFile.name, AppState.uploadedFile.type, AppState.currentProjectId);
-
-                if (uploadResult.success) {
-                    data.SlipFileId = uploadResult.fileId;
-                    data.SlipUrl = uploadResult.fileUrl;
+                if (!uploadResult || !uploadResult.success) {
+                    showAlert('อัปโหลดสลิปไม่สำเร็จ', uploadResult?.message || 'กรุณาลองใหม่อีกครั้ง', 'error');
+                    return;
                 }
+                data.SlipFileId = uploadResult.fileId;
+                data.SlipUrl = uploadResult.fileUrl;
             }
 
             // Save donation
@@ -2813,10 +2836,12 @@
             if (file && method !== 'CASH') {
                 const base64 = await fileToBase64(file);
                 const uploadResult = await callApi('saveFileFromBase64', base64, file.name, file.type, AppState.currentProjectId);
-                if (uploadResult.success) {
-                    data.SlipFileId = uploadResult.fileId;
-                    data.SlipUrl = uploadResult.fileUrl;
+                if (!uploadResult || !uploadResult.success) {
+                    showAlert('อัปโหลดหลักฐานไม่สำเร็จ', uploadResult?.message || 'กรุณาลองใหม่อีกครั้ง', 'error');
+                    return;
                 }
+                data.SlipFileId = uploadResult.fileId;
+                data.SlipUrl = uploadResult.fileUrl;
             }
 
             const response = await callApi('createOnsiteDonation', data);
@@ -3223,8 +3248,11 @@
     function toggleSidebar() {
         const sidebar = document.querySelector('.admin-sidebar');
         const overlay = document.querySelector('.sidebar-overlay');
-        sidebar.classList.toggle('active');
+        const isActive = sidebar.classList.toggle('active');
         overlay.classList.toggle('active');
+        document.querySelectorAll('.nav-toggle').forEach(btn => {
+            btn.setAttribute('aria-expanded', isActive ? 'true' : 'false');
+        });
     }
 
     function closeSidebar() {
@@ -3232,6 +3260,9 @@
         const overlay = document.querySelector('.sidebar-overlay');
         sidebar.classList.remove('active');
         overlay.classList.remove('active');
+        document.querySelectorAll('.nav-toggle').forEach(btn => {
+            btn.setAttribute('aria-expanded', 'false');
+        });
     }
 
     // ===== QR CODE FIELD TOGGLE =====
@@ -3289,13 +3320,13 @@
 
         tbody.innerHTML = donors.map(donor => `
             <tr>
-                <td><strong>${donor.name}</strong></td>
-                <td>${donor.phone || '-'}</td>
-                <td>${donor.count} ครั้ง</td>
-                <td><strong style="color: var(--success-color);">฿${formatNumber(donor.totalAmount)}</strong></td>
-                <td>${donor.lastDonationDateFormatted || ''}</td>
-                <td><span class="status-badge approved">Active</span></td>
-                <td>
+                <td data-label="ชื่อผู้บริจาค"><strong>${donor.name}</strong></td>
+                <td data-label="เบอร์โทร">${donor.phone || '-'}</td>
+                <td data-label="จำนวนครั้ง">${donor.count} ครั้ง</td>
+                <td data-label="ยอดรวม"><strong style="color: var(--success-color);">฿${formatNumber(donor.totalAmount)}</strong></td>
+                <td data-label="บริจาคล่าสุด">${donor.lastDonationDateFormatted || ''}</td>
+                <td data-label="สถานะ"><span class="status-badge approved">Active</span></td>
+                <td data-label="จัดการ">
                     <button class="btn btn-sm btn-secondary" onclick="showDonorDetail('${donor.phone}', '${donor.name}')" style="min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 4px;">
                         👁️ ดูประวัติ
                     </button>
@@ -3337,13 +3368,13 @@
         if (tbody) {
             tbody.innerHTML = donor.donations.map(d => `
                 <tr>
-                    <td>${d.timestampFormatted || ''}</td>
-                    <td><strong>฿${formatNumber(d.amount)}</strong></td>
-                    <td><span style="color: ${d.bankColor}">${d.bankDisplayName}</span></td>
-                    <td>
-                        ${d.slipUrl ? `<a href="${d.slipUrl}" target="_blank" class="btn btn-sm btn-secondary" style="min-height: 36px; padding: 4px 8px; display: inline-flex; align-items: center;">🖼️ สลิป</a>` : '-'}
+                    <td data-label="วันที่/เวลา">${d.timestampFormatted || ''}</td>
+                    <td data-label="จำนวนเงิน"><strong>฿${formatNumber(d.amount)}</strong></td>
+                    <td data-label="ธนาคาร"><span style="color: ${d.bankColor}">${d.bankDisplayName}</span></td>
+                    <td data-label="หลักฐาน">
+                        ${d.slipUrl ? `<a href="${d.slipUrl}" target="_blank" class="btn btn-sm btn-secondary" style="min-height: 44px; padding: 4px 10px; display: inline-flex; align-items: center;">🖼️ สลิป</a>` : '-'}
                     </td>
-                    <td>
+                    <td data-label="สถานะ">
                         <span class="status-badge ${d.status}">
                             ${getStatusText(d.status)}
                         </span>
@@ -3498,6 +3529,12 @@
         const usernameInput = document.getElementById('userFormUsername');
         if (usernameInput) usernameInput.disabled = false;
         
+        const passwordInput = document.getElementById('userFormPassword');
+        if (passwordInput) {
+            passwordInput.value = '';
+            passwordInput.required = !userId;
+            passwordInput.placeholder = userId ? 'เว้นว่างหากไม่ต้องการเปลี่ยนรหัสผ่าน' : 'กรอกรหัสผ่าน';
+        }
         if (userId) {
             titleEl.textContent = 'แก้ไขผู้ใช้งาน';
             const user = usersDataList.find(u => u.UserID === userId);
@@ -3508,7 +3545,6 @@
                     usernameInput.disabled = true;
                 }
                 document.getElementById('userFormDisplayName').value = user.DisplayName;
-                document.getElementById('userFormPassword').value = user.Password;
                 document.getElementById('userFormRole').value = user.Role;
                 
                 const isActive = user.IsActive === true || String(user.IsActive).toUpperCase() === 'TRUE';
@@ -3530,11 +3566,12 @@
         const form = document.getElementById('userForm');
         if (!form) return;
         
+        const userId = document.getElementById('userFormId').value;
         const username = document.getElementById('userFormUsername').value.trim();
         const displayName = document.getElementById('userFormDisplayName').value.trim();
         const password = document.getElementById('userFormPassword').value.trim();
         
-        if (!username || !displayName || !password) {
+        if (!username || !displayName || (!userId && !password)) {
             showToast('กรุณากรอกข้อมูลสำคัญให้ครบถ้วน', 'warning');
             return;
         }
@@ -3544,7 +3581,6 @@
             return;
         }
         
-        const userId = document.getElementById('userFormId').value;
         const role = document.getElementById('userFormRole').value;
         const isActive = document.getElementById('userFormIsActive').value === 'true';
         const note = document.getElementById('userFormNote').value.trim();

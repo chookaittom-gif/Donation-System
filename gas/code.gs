@@ -356,14 +356,14 @@ function doPost(e) {
       deleteProject: deleteProject,
       migrateToMultiProject: migrateToMultiProject,
       getPublicProjectInfo: getPublicProjectInfo,
-      getDashboardDataAll: getDashboardDataAll,
+      getDashboardDataAll: (projectId, session) => { requirePermission(session, 'dashboard'); return getDashboardDataAll(projectId, session); },
       getSettings: getSettings,
       saveSettings: saveSettings,
       getBankAccounts: getBankAccounts,
       createBankAccount: createBankAccount,
       updateBankAccount: updateBankAccount,
       deleteBankAccount: deleteBankAccount,
-      getDonations: getDonations,
+      getDonations: (filter, session) => { requirePermission(session, 'donations.view'); return getDonations(filter, session); },
       approveDonation: approveDonation,
       rejectDonation: rejectDonation,
       deleteDonation: deleteDonation,
@@ -375,13 +375,15 @@ function doPost(e) {
       createOnsiteDonation: createOnsiteDonation,
       saveFileFromBase64: saveFileFromBase64,
       uploadProjectCover: uploadProjectCover,
+      getSlipImage: getSlipImage,
+      revokePublicAccessOnExistingSlips: revokePublicAccessOnExistingSlips,
       loginUser: loginUser,
       logoutUser: logoutUser,
-      getDashboardStats: getDashboardStats,
-      getChartData: getChartData,
-      getRecentDonations: getRecentDonations,
-      getTopDonors: getTopDonors,
-      getDonorsSummary: getDonorsSummary,
+      getDashboardStats: (projectId, session) => { requirePermission(session, 'dashboard'); return getDashboardStats(projectId, session); },
+      getChartData: (days, projectId, session) => { requirePermission(session, 'dashboard'); return getChartData(days, projectId, session); },
+      getRecentDonations: (limit, projectId, session) => { requirePermission(session, 'dashboard'); return getRecentDonations(limit, projectId, session); },
+      getTopDonors: (limit, projectId, session) => { requirePermission(session, 'dashboard'); return getTopDonors(limit, projectId, session); },
+      getDonorsSummary: (filter, session) => { requirePermission(session, 'donations.view'); return getDonorsSummary(filter, session); },
       generateDonationReport: generateDonationReport
     };
 
@@ -1333,20 +1335,23 @@ function getSettings(projectId, session) {
     const sys = getSystemSettings();
     const project = getProjectById(pid);
     if (project) {
-      return {
+      const result = {
         ...CONFIG.DEFAULT_SETTINGS,
         ...project,
         ProjectId: project.ProjectId || pid,
-        CacheTTL: sys.CacheTTL || CONFIG.DEFAULT_SETTINGS.CacheTTL,
-        AdminPassword: sys.AdminPassword || ''
+        CacheTTL: sys.CacheTTL || CONFIG.DEFAULT_SETTINGS.CacheTTL
       };
+      delete result.AdminPassword;
+      return result;
     }
 
-    return {
+    const fallback = {
       ...CONFIG.DEFAULT_SETTINGS,
       ...sys,
       ProjectId: pid
     };
+    delete fallback.AdminPassword;
+    return fallback;
   } catch (error) {
     console.error('getSettings error:', error);
     return { ...CONFIG.DEFAULT_SETTINGS, ProjectId: 'PRJ-001' };
@@ -1357,14 +1362,7 @@ function getSettings(projectId, session) {
  * บันทึก Settings ของโครงการที่ระบุ (และอัปเดต System Settings เช่น CacheTTL)
  */
 function saveSettings(data, session) {
-  if (session && typeof session === 'object' && session.sessionToken) {
-    requirePermission(session, 'settings.edit');
-  } else {
-    const sys = getSystemSettings();
-    if (sys.AdminPassword) {
-      throw new Error('กรุณาเข้าสู่ระบบก่อนดำเนินการ (Unauthorized)');
-    }
-  }
+  requirePermission(session, 'settings.edit');
   const lock = LockService.getScriptLock();
   try {
     lock.waitLock(10000);
@@ -1554,14 +1552,7 @@ function formatSheetTextValue(val) {
  * เพิ่มบัญชีธนาคาร
  */
 function createBankAccount(data, session) {
-  if (session && typeof session === 'object' && session.sessionToken) {
-    requirePermission(session, 'bank.edit');
-  } else {
-    const settings = getSettings();
-    if (settings.AdminPassword) {
-      throw new Error('กรุณาเข้าสู่ระบบก่อนดำเนินการ (Unauthorized)');
-    }
-  }
+  requirePermission(session, 'bank.edit');
   const lock = LockService.getScriptLock();
   try {
     lock.waitLock(10000);
@@ -1617,14 +1608,7 @@ function createBankAccount(data, session) {
  * แก้ไขบัญชีธนาคาร
  */
 function updateBankAccount(id, data, session) {
-  if (session && typeof session === 'object' && session.sessionToken) {
-    requirePermission(session, 'bank.edit');
-  } else {
-    const settings = getSettings();
-    if (settings.AdminPassword) {
-      throw new Error('กรุณาเข้าสู่ระบบก่อนดำเนินการ (Unauthorized)');
-    }
-  }
+  requirePermission(session, 'bank.edit');
   const lock = LockService.getScriptLock();
   try {
     lock.waitLock(10000);
@@ -1709,14 +1693,7 @@ function updateBankAccount(id, data, session) {
  * ลบบัญชีธนาคาร
  */
 function deleteBankAccount(id, session) {
-  if (session && typeof session === 'object' && session.sessionToken) {
-    requirePermission(session, 'bank.edit');
-  } else {
-    const settings = getSystemSettings();
-    if (settings.AdminPassword) {
-      throw new Error('กรุณาเข้าสู่ระบบก่อนดำเนินการ (Unauthorized)');
-    }
-  }
+  requirePermission(session, 'bank.edit');
   const lock = LockService.getScriptLock();
   try {
     lock.waitLock(10000);
@@ -1854,8 +1831,14 @@ function createDonation(data) {
       if (!giftDescription) {
         throw new Error('กรุณาระบุรายละเอียดของขวัญ/สิ่งของ');
       }
-    } else if (!data.SlipUrl || !String(data.SlipUrl).trim()) {
-      throw new Error('กรุณาอัปโหลดสลิปการโอนเงิน');
+    } else {
+      const transferAmount = parseFloat(data.Amount);
+      if (!isFinite(transferAmount) || transferAmount <= 0) {
+        return { success: false, message: 'จำนวนเงินบริจาคต้องมากกว่า 0 บาท' };
+      }
+      if (!data.SlipUrl || !String(data.SlipUrl).trim()) {
+        throw new Error('กรุณาอัปโหลดสลิปการโอนเงิน');
+      }
     }
     
     let attendanceType = String(data.AttendanceType || '').trim();
@@ -1945,15 +1928,58 @@ function createDonation(data) {
     const approvedBy = autoApprove ? 'Auto-Approved' : '';
     const approvedDate = autoApprove ? timestamp : '';
     
+    const donationAmount = isGift ? 0 : (parseFloat(data.Amount) || 0);
+    const donationName = data.DonorName || 'ไม่ประสงค์ออกนาม';
+    const donationTransferDate = data.TransferDate || timestamp;
+    const donationSlipFileId = String(data.SlipFileId || '').trim();
+
+    // กันส่งรายการบริจาคซ้ำ (เฉพาะรายการที่ไม่ถูก rejected)
+    const existingValues = sheet.getDataRange().getValues();
+    if (existingValues.length > 1) {
+      const tz = Session.getScriptTimeZone();
+      const normDate = (val) => {
+        if (!val) return '';
+        if (val instanceof Date) return Utilities.formatDate(val, tz, 'yyyy-MM-dd HH:mm');
+        const parsed = new Date(val);
+        if (!isNaN(parsed.getTime())) return Utilities.formatDate(parsed, tz, 'yyyy-MM-dd HH:mm');
+        return String(val).trim().replace('T', ' ').substring(0, 16);
+      };
+      const colPid = currentHeaders.indexOf('ProjectId');
+      const colName = currentHeaders.indexOf('DonorName');
+      const colAmount = currentHeaders.indexOf('Amount');
+      const colDate = currentHeaders.indexOf('TransferDate');
+      const colSlipId = currentHeaders.indexOf('SlipFileId');
+      const colStatus = currentHeaders.indexOf('Status');
+      const targetName = String(donationName).trim().toLowerCase();
+      const targetDate = normDate(donationTransferDate);
+
+      for (let i = 1; i < existingValues.length; i++) {
+        const r = existingValues[i];
+        const statusVal = colStatus !== -1 ? String(r[colStatus] || '').trim().toLowerCase() : '';
+        if (statusVal === 'rejected') continue;
+        const rowSlipId = colSlipId !== -1 ? String(r[colSlipId] || '').trim() : '';
+        if (donationSlipFileId && rowSlipId && rowSlipId === donationSlipFileId) {
+          return { success: false, message: 'พบรายการบริจาคที่ใช้หลักฐานซ้ำในระบบแล้ว (กรุณาตรวจสอบว่าไม่ได้ส่งซ้ำ)' };
+        }
+        const rowPid = colPid !== -1 ? String(r[colPid] || '').trim() : '';
+        const rowName = colName !== -1 ? String(r[colName] || '').trim().toLowerCase() : '';
+        const rowAmount = colAmount !== -1 ? (parseFloat(r[colAmount]) || 0) : 0;
+        const rowDate = colDate !== -1 ? normDate(r[colDate]) : '';
+        if (!isGift && rowPid === pid && rowName === targetName && rowAmount === donationAmount && targetDate && rowDate === targetDate) {
+          return { success: false, message: 'พบรายการบริจาคที่ข้อมูลตรงกันในระบบแล้ว (กรุณาตรวจสอบว่าไม่ได้ส่งซ้ำ)' };
+        }
+      }
+    }
+
     const donationData = {
       ID: id,
       Timestamp: timestamp,
-      DonorName: data.DonorName || 'ไม่ประสงค์ออกนาม',
+      DonorName: donationName,
       DonorPhone: donorPhone,
-      Amount: isGift ? 0 : (parseFloat(data.Amount) || 0),
-      TransferDate: data.TransferDate || timestamp,
+      Amount: donationAmount,
+      TransferDate: donationTransferDate,
       BankCode: data.BankCode || '',
-      SlipFileId: data.SlipFileId || '',
+      SlipFileId: donationSlipFileId,
       SlipUrl: data.SlipUrl || '',
       Status: donationStatus,
       ApprovedBy: approvedBy,
@@ -2001,14 +2027,7 @@ function createDonation(data) {
  * สร้างรายการบริจาคหน้างาน (Onsite Donation) สำหรับ Admin
  */
 function createOnsiteDonation(data, session) {
-  if (session && typeof session === 'object' && session.sessionToken) {
-    requirePermission(session, 'donations.edit');
-  } else {
-    const settings = getSettings();
-    if (settings.AdminPassword) {
-      throw new Error('กรุณาเข้าสู่ระบบก่อนดำเนินการ (Unauthorized)');
-    }
-  }
+  requirePermission(session, 'donations.edit');
   
   const lock = LockService.getScriptLock();
   try {
@@ -2337,14 +2356,7 @@ function updateDonation(id, data) {
  * ลบรายการบริจาค
  */
 function deleteDonation(id, session) {
-  if (session && typeof session === 'object' && session.sessionToken) {
-    requirePermission(session, 'donations.delete');
-  } else {
-    const settings = getSystemSettings();
-    if (settings.AdminPassword) {
-      throw new Error('กรุณาเข้าสู่ระบบก่อนดำเนินการ (Unauthorized)');
-    }
-  }
+  requirePermission(session, 'donations.delete');
   const lock = LockService.getScriptLock();
   try {
     // รอ lock สูงสุด 10 วินาที
@@ -2392,19 +2404,8 @@ function deleteDonation(id, session) {
  * อนุมัติรายการบริจาค
  */
 function approveDonation(id, sessionOrName) {
-  let approverName = 'Admin';
-  if (sessionOrName && typeof sessionOrName === 'object' && sessionOrName.sessionToken) {
-    requirePermission(sessionOrName, 'donations.approve');
-    approverName = sessionOrName.displayName || 'Admin';
-  } else {
-    const settings = getSettings();
-    if (settings.AdminPassword) {
-      throw new Error('กรุณาเข้าสู่ระบบก่อนดำเนินการ (Unauthorized)');
-    }
-    if (typeof sessionOrName === 'string') {
-      approverName = sessionOrName;
-    }
-  }
+  requirePermission(sessionOrName, 'donations.approve');
+  const approverName = sessionOrName.displayName || sessionOrName.username || 'Admin';
   try {
     return updateDonation(id, {
       Status: 'approved',
@@ -2421,19 +2422,8 @@ function approveDonation(id, sessionOrName) {
  * ปฏิเสธรายการบริจาค
  */
 function rejectDonation(id, note = '', sessionOrName) {
-  let approverName = 'Admin';
-  if (sessionOrName && typeof sessionOrName === 'object' && sessionOrName.sessionToken) {
-    requirePermission(sessionOrName, 'donations.reject');
-    approverName = sessionOrName.displayName || 'Admin';
-  } else {
-    const settings = getSettings();
-    if (settings.AdminPassword) {
-      throw new Error('กรุณาเข้าสู่ระบบก่อนดำเนินการ (Unauthorized)');
-    }
-    if (typeof sessionOrName === 'string') {
-      approverName = sessionOrName;
-    }
-  }
+  requirePermission(sessionOrName, 'donations.reject');
+  const approverName = sessionOrName.displayName || sessionOrName.username || 'Admin';
   try {
     return updateDonation(id, {
       Status: 'rejected',
@@ -2900,7 +2890,7 @@ function getUploadFolder(projectId) {
 /**
  * Save file from base64
  */
-function saveFileFromBase64(base64Data, fileName, mimeType, projectId, skipClosedCheck) {
+function saveFileFromBase64(base64Data, fileName, mimeType, projectId, skipClosedCheck, isPublicAsset) {
   try {
     const pid = (typeof projectId === 'string' && projectId.trim()) ? projectId.trim() : getDefaultProjectId();
     if (!skipClosedCheck) {
@@ -2925,7 +2915,10 @@ function saveFileFromBase64(base64Data, fileName, mimeType, projectId, skipClose
     );
     
     const file = folder.createFile(blob);
-    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    // สลิป/หลักฐานการบริจาคไม่เปิดสาธารณะตาม PDPA เปิดเฉพาะ asset หน้าโครงการ
+    if (isPublicAsset === true) {
+      file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    }
     
     return {
       success: true,
@@ -2949,10 +2942,79 @@ function uploadProjectCover(base64Data, mimeType, projectId, session) {
     sess = pid;
     pid = '';
   }
-  if (sess && typeof sess === 'object' && sess.sessionToken) {
-    requirePermission(sess, 'settings.edit');
+  requirePermission(sess, 'settings.edit');
+  return saveFileFromBase64(base64Data, 'project_cover_' + Date.now(), mimeType || 'image/jpeg', pid, true, true);
+}
+
+function extractDriveFileId(fileIdOrUrl) {
+  const raw = String(fileIdOrUrl || '').trim();
+  if (!raw) return '';
+  const patterns = [
+    /googleusercontent\.com\/d\/([a-zA-Z0-9_-]+)/,
+    /\/file\/d\/([a-zA-Z0-9_-]+)/,
+    /[?&]id=([a-zA-Z0-9_-]+)/
+  ];
+  for (let i = 0; i < patterns.length; i++) {
+    const m = raw.match(patterns[i]);
+    if (m && m[1]) return m[1];
   }
-  return saveFileFromBase64(base64Data, 'project_cover_' + Date.now(), mimeType || 'image/jpeg', pid, true);
+  return /^[a-zA-Z0-9_-]{10,}$/.test(raw) ? raw : '';
+}
+
+function getSlipImage(fileIdOrUrl, session) {
+  try {
+    requirePermission(session, 'slip.view');
+    const fileId = extractDriveFileId(fileIdOrUrl);
+    if (!fileId) {
+      return { success: false, message: 'ไม่พบรหัสไฟล์หลักฐาน' };
+    }
+    const file = DriveApp.getFileById(fileId);
+    const blob = file.getBlob();
+    const mimeType = blob.getContentType() || 'image/jpeg';
+    return {
+      success: true,
+      dataUrl: `data:${mimeType};base64,${Utilities.base64Encode(blob.getBytes())}`
+    };
+  } catch (error) {
+    console.error('getSlipImage error:', error);
+    return { success: false, message: error.message || 'ไม่สามารถโหลดหลักฐานได้' };
+  }
+}
+
+function revokePublicAccessOnExistingSlips(session) {
+  try {
+    requirePermission(session, 'settings.edit');
+    const sheet = getSheet(CONFIG.SHEETS.DONATIONS);
+    const values = sheet.getDataRange().getValues();
+    if (values.length <= 1) return { success: true, updated: 0, skipped: 0, errors: [] };
+    const headers = values[0].map(h => String(h).trim());
+    const slipIdCol = headers.indexOf('SlipFileId');
+    const slipUrlCol = headers.indexOf('SlipUrl');
+    const seen = {};
+    let updated = 0;
+    let skipped = 0;
+    const errors = [];
+    for (let i = 1; i < values.length; i++) {
+      const fid = extractDriveFileId(
+        (slipIdCol !== -1 && values[i][slipIdCol]) || (slipUrlCol !== -1 && values[i][slipUrlCol]) || ''
+      );
+      if (!fid || seen[fid]) {
+        skipped++;
+        continue;
+      }
+      seen[fid] = true;
+      try {
+        DriveApp.getFileById(fid).setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
+        updated++;
+      } catch (e) {
+        errors.push({ fileId: fid, message: e.message });
+      }
+    }
+    return { success: true, updated: updated, skipped: skipped, errors: errors };
+  } catch (error) {
+    console.error('revokePublicAccessOnExistingSlips error:', error);
+    return { success: false, message: error.message };
+  }
 }
 
 /**
@@ -3131,7 +3193,11 @@ function loginUser(username, password) {
       }
       
       const correctPassword = String(userData[passwordCol]).trim();
-      if (targetPass === correctPassword) {
+      if (isPasswordMatch(targetPass, correctPassword)) {
+        // Zero-lockout: อัปเกรดรหัสผ่าน plaintext เดิมเป็น sha256 เมื่อ login สำเร็จ
+        if (!correctPassword.startsWith('sha256:')) {
+          sheet.getRange(userFoundRow, passwordCol + 1).setValue('sha256:' + hashPassword(targetPass));
+        }
         // อัปเดตเวลาเข้าใช้งานล่าสุด
         const now = new Date();
         sheet.getRange(userFoundRow, lastLoginCol + 1).setValue(now);
@@ -3151,29 +3217,6 @@ function loginUser(username, password) {
         cache.put(sessionToken, JSON.stringify(session), 21600); // 6 ชั่วโมง
         
         return { success: true, session: session, message: 'เข้าสู่ระบบสำเร็จ' };
-      }
-    }
-    
-    // Fallback: ตรวจสอบรหัสผ่านแอดมินเดิมจาก Settings
-    if (targetUser.toLowerCase() === 'admin') {
-      const settings = getSettings();
-      const adminSettingsPassword = settings.AdminPassword || '';
-      if (adminSettingsPassword && targetPass === adminSettingsPassword) {
-        const now = new Date();
-        const sessionToken = generateUUID();
-        const session = {
-          username: 'admin',
-          displayName: 'ผู้ดูแลระบบ (ชั่วคราว)',
-          role: 'admin',
-          permissions: getRolePermissions('admin'),
-          loginAt: now.toISOString(),
-          sessionToken: sessionToken
-        };
-        
-        const cache = CacheService.getScriptCache();
-        cache.put(sessionToken, JSON.stringify(session), 21600);
-        
-        return { success: true, session: session, message: 'เข้าสู่ระบบสำเร็จ (โหมดจำลอง)' };
       }
     }
     
@@ -3212,6 +3255,14 @@ function hashPassword(password) {
   }).join('');
 }
 
+function isPasswordMatch(plain, stored) {
+  const raw = String(stored || '');
+  if (raw.startsWith('sha256:')) {
+    return ('sha256:' + hashPassword(String(plain || ''))) === raw;
+  }
+  return String(plain || '') === raw;
+}
+
 /**
  * ดึงรายการผู้ใช้ทั้งหมด (ตรวจสอบสิทธิ์ users.manage)
  */
@@ -3226,6 +3277,7 @@ function getUsers(session) {
     for (let i = 1; i < values.length; i++) {
       const user = {};
       headers.forEach((header, index) => {
+        if (header === 'Password') return;
         let val = values[i][index];
         if (val instanceof Date) {
           val = Utilities.formatDate(val, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss');
@@ -3246,10 +3298,13 @@ function getUsers(session) {
  * สร้างหรือแก้ไขข้อมูลผู้ใช้ (ตรวจสอบสิทธิ์ users.manage)
  */
 function saveUser(user, session) {
+  const lock = LockService.getScriptLock();
   try {
     requirePermission(session, 'users.manage');
+    lock.waitLock(10000);
     
     const targetUser = user || {};
+    const targetId = String(targetUser.UserID || '').trim();
     const username = String(targetUser.Username || '').trim();
     const password = String(targetUser.Password || '').trim();
     const role = String(targetUser.Role || 'staff').trim();
@@ -3257,7 +3312,7 @@ function saveUser(user, session) {
     const isActive = targetUser.IsActive === true || String(targetUser.IsActive).toUpperCase() === 'TRUE';
     const note = String(targetUser.Note || '').trim();
     
-    if (!username || !password || !displayName) {
+    if (!username || !displayName || (!targetId && !password)) {
       return { success: false, message: 'กรุณากรอกข้อมูล Username, Password และ DisplayName ให้ครบถ้วน' };
     }
     
@@ -3275,7 +3330,6 @@ function saveUser(user, session) {
     const updatedAtCol = headers.indexOf('UpdatedAt');
     const noteCol = headers.indexOf('Note');
     
-    const targetId = String(targetUser.UserID || '').trim();
     let foundRowIndex = -1;
     
     // ตรวจสอบ Username ซ้ำ
@@ -3296,7 +3350,9 @@ function saveUser(user, session) {
     if (foundRowIndex !== -1) {
       // อัปเดตข้อมูลผู้ใช้งานเดิม
       sheet.getRange(foundRowIndex, displayNameCol + 1).setValue(displayName);
-      sheet.getRange(foundRowIndex, passwordCol + 1).setValue(password);
+      if (password) {
+        sheet.getRange(foundRowIndex, passwordCol + 1).setValue('sha256:' + hashPassword(password));
+      }
       sheet.getRange(foundRowIndex, roleCol + 1).setValue(role);
       sheet.getRange(foundRowIndex, isActiveCol + 1).setValue(isActive);
       sheet.getRange(foundRowIndex, updatedAtCol + 1).setValue(now);
@@ -3312,6 +3368,7 @@ function saveUser(user, session) {
         }
       }
       const nextId = 'U' + String(maxNum + 1).padStart(3, '0');
+      const hashedPassword = 'sha256:' + hashPassword(password);
       
       // เพิ่มแถวผู้ใช้งานใหม่
       const newRow = [];
@@ -3319,7 +3376,7 @@ function saveUser(user, session) {
         if (header === 'UserID') newRow.push(nextId);
         else if (header === 'Username') newRow.push(username);
         else if (header === 'DisplayName') newRow.push(displayName);
-        else if (header === 'Password') newRow.push(password);
+        else if (header === 'Password') newRow.push(hashedPassword);
         else if (header === 'Role') newRow.push(role);
         else if (header === 'IsActive') newRow.push(isActive);
         else if (header === 'LastLogin') newRow.push('');
@@ -3336,6 +3393,8 @@ function saveUser(user, session) {
   } catch (error) {
     console.error('saveUser error:', error);
     return { success: false, message: error.message };
+  } finally {
+    if (lock.hasLock()) lock.releaseLock();
   }
 }
 
@@ -3343,8 +3402,10 @@ function saveUser(user, session) {
  * ลบผู้ใช้ (ตรวจสอบสิทธิ์ users.manage และป้องกันการลบตัวเอง)
  */
 function deleteUser(userId, session) {
+  const lock = LockService.getScriptLock();
   try {
     requirePermission(session, 'users.manage');
+    lock.waitLock(10000);
     const targetId = String(userId || '').trim();
     
     if (!targetId) {
@@ -3385,6 +3446,8 @@ function deleteUser(userId, session) {
   } catch (error) {
     console.error('deleteUser error:', error);
     return { success: false, message: error.message };
+  } finally {
+    if (lock.hasLock()) lock.releaseLock();
   }
 }
 
@@ -3853,14 +3916,7 @@ const REPORT_LAYOUT = {
  * ฟังก์ชันหลักในการสร้างรายงาน PDF
  */
 function generateDonationReport(options = {}, session) {
-  if (session && typeof session === 'object' && session.sessionToken) {
-    requirePermission(session, 'report.export');
-  } else {
-    const settings = getSettings();
-    if (settings.AdminPassword) {
-      throw new Error('กรุณาเข้าสู่ระบบก่อนดำเนินการ (Unauthorized)');
-    }
-  }
+  requirePermission(session, 'report.export');
   try {
     console.log(`[Report Gen] Starting PDF Report Generation...`);
     console.log(`[Report Gen] Google Docs Template ID: ${REPORT_CONFIG.TEMPLATE_ID}`);

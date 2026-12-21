@@ -1,0 +1,22 @@
+.vercel
+.env*
+
+# graft's local graph cache — regenerable, not committed (run `graft build`).
+graft/
+
+# Local QA, browser artifacts & ops scratch files
+.qa/
+.playwright-cli/
+assets/report-cover/
+*-evidence.png
+
+# Local agent/editor configs
+.claude/
+.codegraph/
+.cursor/
+.gemini/
+.kiro/
+.windsurf/
+.mcp.json
+opencode.json
+skills-lock.json

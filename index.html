@@ -230,9 +230,9 @@
         </section>
 
         <!-- Stats Section -->
-        <section class="container" style="margin-top: -40px; position: relative; z-index: 10;">
+        <section class="container public-stats-section">
             <div class="card">
-                <div class="stats-grid" style="gap: 24px;">
+                <div class="stats-grid public-stats-grid" style="gap: 24px;">
                     <div class="stat-card" style="border: none; padding: 16px;">
                         <div class="stat-icon">💰</div>
                         <div>
@@ -276,7 +276,7 @@
             <div class="card">
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
                     <h3 style="margin: 0;">ผู้บริจาคล่าสุด</h3>
-                    <a href="javascript:void(0)" onclick="openAllDonorsModal()" class="text-primary" style="font-size: 0.9rem;">ดูทั้งหมด</a>
+                    <a href="javascript:void(0)" onclick="openAllDonorsModal()" class="text-primary touch-link" style="font-size: 0.9rem;">ดูทั้งหมด</a>
                 </div>
                 <div id="recentDonorsList" class="donor-list">
                     <!-- Recent donors will be rendered here -->
@@ -295,9 +295,9 @@
               <div style="margin-bottom: 6px;">
                 <strong style="color: #FFFFFF; font-size: 1.1rem;"><span class="footerContactPerson">-</span></strong>
               </div>
-              <div style="color: rgba(255, 255, 255, 0.85);">
+              <div class="footer-contact-row" style="color: rgba(255, 255, 255, 0.85);">
                 <span class="footerContactPhoneWrapper">โทร: <span class="footerContactPhones"></span></span>
-                <span class="footerContactEmailWrapper" style="margin-left: 20px;">อีเมล: <a class="footerContactEmail" href="#" style="color: #FFC107; text-decoration: underline; font-weight: 500; min-height: 44px; display: inline-flex; align-items: center;">-</a></span>
+                <span class="footerContactEmailWrapper">อีเมล: <a class="footerContactEmail" href="#" style="color: #FFC107; text-decoration: underline; font-weight: 500; min-height: 44px; display: inline-flex; align-items: center;">-</a></span>
               </div>
             </div>
 
@@ -331,8 +331,8 @@
                     <span class="hero-badge">🌐 ช่องทางบริจาค: Online</span>
                     <h1 style="margin-top: 16px;">แจ้งหลักฐานการโอนเงิน</h1>
                     <!-- <p class="text-muted">ร่วมสมทบทุนจัดซื้อของขวัญวันเด็ก ปี 2569 —
-                        ขอบคุณที่ร่วมเป็นส่วนหนึ่งในการมอบความสุขให้น้องๆ</p>
-                </div> -->
+                        ขอบคุณที่ร่วมเป็นส่วนหนึ่งในการมอบความสุขให้น้องๆ</p> -->
+                </div>
 
                     <div class="donation-form-container">
                         <!-- Form -->
@@ -447,20 +447,20 @@
                                         <label class="form-label">จำนวนเงินที่โอน <span
                                                 class="required">*</span></label>
                                         <div style="position: relative;">
-                                            <input type="number" class="form-control" name="Amount" placeholder="0.00"
+                                            <input type="number" class="form-control amount-input-with-unit" name="Amount" placeholder="0.00"
                                                 step="0.01" min="1">
                                             <span
-                                                style="position: absolute; right: 16px; top: 50%; transform: translateY(-50%); color: var(--text-muted);">THB</span>
+                                                style="position: absolute; right: 16px; top: 50%; transform: translateY(-50%); color: var(--text-muted); pointer-events: none;">THB</span>
                                         </div>
                                     </div>
                                     <div class="form-group">
                                         <label class="form-label">วันที่โอน (พ.ศ.) <span
                                                 class="required">*</span></label>
-                                        <div class="d-flex gap-sm align-center">
+                                        <div class="transfer-date-row">
                                             <input type="number" class="form-control" id="transferDay" placeholder="วัน"
-                                                min="1" max="31" style="width: 70px;" required>
+                                                min="1" max="31" required>
                                             <span>/</span>
-                                            <select class="form-control" id="transferMonth" style="width: 120px;"
+                                            <select class="form-control" id="transferMonth"
                                                 required>
                                                 <option value="">เดือน</option>
                                                 <option value="01">มกราคม</option>
@@ -478,14 +478,14 @@
                                             </select>
                                             <span>/</span>
                                             <input type="number" class="form-control" id="transferYear"
-                                                placeholder="พ.ศ." min="2500" max="2600" style="width: 90px;" required>
+                                                placeholder="พ.ศ." min="2500" max="2600" required>
                                         </div>
                                     </div>
                                     <div class="form-group">
                                         <label class="form-label">เวลาที่โอน <span class="required">*</span></label>
-                                        <div class="d-flex gap-sm align-center">
-                                            <input type="time" class="form-control" id="transferTime" style="flex: 1;" required>
-                                            <button type="button" class="btn btn-secondary btn-sm" style="white-space: nowrap; height: 46px; padding: 0 16px;"
+                                        <div class="transfer-time-row">
+                                            <input type="time" class="form-control" id="transferTime" required>
+                                            <button type="button" class="btn btn-secondary btn-sm transfer-time-btn"
                                                 onclick="setCurrentDateTime()">⏱️ ใช้เวลาปัจจุบัน</button>
                                         </div>
                                     </div>
@@ -547,9 +547,9 @@
                                     <span style="font-size: 1.5rem;">❤️</span>
                                     <div>
                                         <h4 style="color: var(--success-color); margin-bottom: 4px;">
-                                            ทุกการบริจาคสามารถลดหย่อนภาษีได้</h4>
+                                            การออกใบเสร็จรับเงิน / ลดหย่อนภาษี</h4>
                                         <p class="text-muted" style="font-size: 0.9rem; margin: 0;">
-                                            กรุณาเก็บหลักฐานการโอนเงินไว้ จนกว่าจะได้รับใบเสร็จรับเงิน
+                                            กรุณาเก็บหลักฐานการโอนเงินไว้ หากต้องการขอรับใบเสร็จรับเงินหรือสอบถามสิทธิ์ลดหย่อนภาษี กรุณาติดต่อเจ้าหน้าที่โครงการตามช่องทางติดต่อด้านล่าง
                                         </p>
                                     </div>
                                 </div>
@@ -582,9 +582,9 @@
               <div style="margin-bottom: 6px;">
                 <strong style="color: #FFFFFF; font-size: 1.1rem;"><span class="footerContactPerson">-</span></strong>
               </div>
-              <div style="color: rgba(255, 255, 255, 0.85);">
+              <div class="footer-contact-row" style="color: rgba(255, 255, 255, 0.85);">
                 <span class="footerContactPhoneWrapper">โทร: <span class="footerContactPhones"></span></span>
-                <span class="footerContactEmailWrapper" style="margin-left: 20px;">อีเมล: <a class="footerContactEmail" href="#" style="color: #FFC107; text-decoration: underline; font-weight: 500; min-height: 44px; display: inline-flex; align-items: center;">-</a></span>
+                <span class="footerContactEmailWrapper">อีเมล: <a class="footerContactEmail" href="#" style="color: #FFC107; text-decoration: underline; font-weight: 500; min-height: 44px; display: inline-flex; align-items: center;">-</a></span>
               </div>
             </div>
 
@@ -831,13 +831,13 @@
                                 <button class="tab-btn" onclick="filterDonations('approved')">อนุมัติแล้ว</button>
                                 <button class="tab-btn" onclick="filterDonations('rejected')">ปฏิเสธ</button>
                             </div>
-                            <div class="d-flex gap-sm align-center">
-                                <select id="filterDonationPhase" class="form-control" style="width: 140px; height: 38px; padding: 0 12px; font-size: 0.85rem;" onchange="applyFilters()">
+                            <div class="d-flex gap-sm align-center admin-filter-group">
+                                <select id="filterDonationPhase" class="form-control admin-filter-select" onchange="applyFilters()">
                                     <option value="">ทุกช่วงเวลา</option>
                                     <option value="EVENT_PERIOD">กิจกรรมหลัก</option>
                                     <option value="POST_EVENT">หลังจบกิจกรรม</option>
                                 </select>
-                                <select id="filterContributionType" class="form-control" style="width: 160px; height: 38px; padding: 0 12px; font-size: 0.85rem;" onchange="applyFilters()">
+                                <select id="filterContributionType" class="form-control admin-filter-select" onchange="applyFilters()">
                                     <option value="">ทุกลักษณะการสนับสนุน</option>
                                     <option value="NEW">บริจาคครั้งแรก</option>
                                     <option value="ADDITIONAL">สนับสนุนเพิ่มเติม</option>
@@ -1233,7 +1233,7 @@
 
                         <!-- Bank Accounts -->
                         <div class="settings-section mt-lg">
-                            <div class="d-flex justify-between align-center mb-lg">
+                            <div class="d-flex justify-between align-center mb-lg" style="flex-wrap: wrap; gap: 12px;">
                                 <h3 class="settings-title" style="margin: 0; border: none; padding: 0;">
                                     <span class="icon">🏦</span>
                                     บัญชีธนาคาร
@@ -1335,16 +1335,13 @@
 
     <!-- ========== MODALS ========== -->
 
-    <!-- Modal Backdrop -->
-    <div id="modalBackdrop" class="modal-backdrop"></div>
-
     <!-- All Donors Modal -->
     <div id="allDonorsModal" class="modal">
         <div class="modal-header">
             <h3 class="modal-title">รายชื่อผู้บริจาคทั้งหมด</h3>
             <button class="modal-close" onclick="closeModal('allDonorsModal')">✕</button>
         </div>
-        <div class="modal-body" style="max-height: 450px; overflow-y: auto; padding: var(--spacing-md);">
+        <div class="modal-body" style="padding: var(--spacing-md);">
             <div id="allDonorsList" class="donor-list">
                 <!-- All donors will be rendered here -->
             </div>
@@ -1546,12 +1543,11 @@
 
     <!-- Modal: บันทึกบริจาคหน้างาน (Onsite Donation) -->
     <div id="adminOnsiteModal" class="modal">
-        <div class="modal-content modal-md">
-            <div class="modal-header">
-                <h3 class="modal-title">🏢 บันทึกบริจาคหน้างาน</h3>
-                <button type="button" class="modal-close" onclick="closeModal('adminOnsiteModal')">&times;</button>
-            </div>
-            <form id="adminOnsiteForm" onsubmit="submitAdminOnsiteDonation(event)">
+        <div class="modal-header">
+            <h3 class="modal-title">🏢 บันทึกบริจาคหน้างาน</h3>
+            <button type="button" class="modal-close" onclick="closeModal('adminOnsiteModal')">&times;</button>
+        </div>
+        <form id="adminOnsiteForm" class="modal-form-flex" onsubmit="submitAdminOnsiteDonation(event)">
                 <div class="modal-body">
                     <div class="form-group mb-md">
                         <label class="form-label">ชื่อผู้บริจาค (หรือนามแฝง) <span class="required">*</span></label>
@@ -1634,14 +1630,13 @@
                         <input type="file" id="onsiteSlipFile" class="form-control" accept="image/jpeg,image/png" style="min-height: 44px;">
                     </div>
                 </div>
-                <div class="modal-footer">
-                    <div class="modal-actions">
-                        <button type="button" class="btn btn-secondary" onclick="closeModal('adminOnsiteModal')" style="min-height: 44px;">ยกเลิก</button>
-                        <button type="submit" class="btn btn-primary" style="min-height: 44px;">💝 บันทึกการบริจาค</button>
-                    </div>
+            <div class="modal-footer">
+                <div class="modal-actions">
+                    <button type="button" class="btn btn-secondary" onclick="closeModal('adminOnsiteModal')" style="min-height: 44px;">ยกเลิก</button>
+                    <button type="submit" class="btn btn-primary" style="min-height: 44px;">💝 บันทึกการบริจาค</button>
                 </div>
-            </form>
-        </div>
+            </div>
+        </form>
     </div>
 
     <!-- Modal: สร้าง / แก้ไขโครงการ -->
@@ -1650,7 +1645,7 @@
             <h3 class="modal-title" id="projectModalTitle">สร้างโครงการใหม่</h3>
             <button type="button" class="modal-close" onclick="closeModal('projectModal')">✕</button>
         </div>
-        <div class="modal-body" style="max-height: 70vh; overflow-y: auto;">
+        <div class="modal-body">
             <form id="projectForm" onsubmit="saveProjectModal(event)">
                 <input type="hidden" name="ProjectId" id="projectFormId">
                 <div class="form-group mb-md">
