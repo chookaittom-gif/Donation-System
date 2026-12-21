@@ -273,6 +273,7 @@
             'deleteBankAccount',
             'deleteDonation',
             'approveDonation',
+            'createOnsiteDonation',
             'rejectDonation',
             'generateDonationReport',
             'getUsers',
@@ -510,7 +511,9 @@
 
         const sidebarTitleEl = document.getElementById('sidebarTitle');
         if (sidebarTitleEl) {
-            sidebarTitleEl.textContent = project.sidebarTitle || 'Your Gift Matters';
+            const customSidebarTitle = (project.sidebarTitle || '').trim();
+            sidebarTitleEl.textContent = customSidebarTitle;
+            sidebarTitleEl.style.display = customSidebarTitle ? '' : 'none';
         }
 
         const sidebarDesc = document.getElementById('sidebarDescription');
@@ -522,6 +525,12 @@
         document.querySelectorAll('.total-amount').forEach(el => {
             el.textContent = formatCurrency(stats.totalAmount || 0);
         });
+
+        const hasTarget = Number(stats.targetAmount) > 0;
+        const targetStatCard = document.getElementById('targetStatCard');
+        if (targetStatCard) targetStatCard.style.display = hasTarget ? '' : 'none';
+        const progressContainer = document.getElementById('projectProgressContainer');
+        if (progressContainer) progressContainer.style.display = hasTarget ? '' : 'none';
 
         document.querySelectorAll('.target-amount').forEach(el => {
             el.textContent = formatCurrency(stats.targetAmount || 0);
@@ -812,6 +821,24 @@
         // ไม่มีผลการทำงานเนื่องจากใช้ event change ของ select element แทน
     }
 
+    function escapeHtml(str) {
+        return String(str === undefined || str === null ? '' : str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function formatDonorAmountOrGift(donor) {
+        if (String(donor.paymentMethod || donor.PaymentMethod || '').toUpperCase() === 'GIFT') {
+            const desc = String(donor.giftDescription || donor.GiftDescription || '').trim() || 'มอบของขวัญ';
+            const qty = String(donor.giftQuantity || donor.GiftQuantity || '').trim();
+            return `🎁 ${escapeHtml(desc)}${qty ? ' (' + escapeHtml(qty) + ')' : ''}`;
+        }
+        return `+฿${formatNumber(donor.amount !== undefined ? donor.amount : donor.Amount)}`;
+    }
+
     function renderRecentDonors(donors) {
         const container = document.getElementById('recentDonorsList');
         if (!container || !donors) return;
@@ -828,13 +855,13 @@
         container.innerHTML = displayDonors.map((donor, index) => `
     <div class="donor-item">
       <div class="donor-avatar" style="background-color: ${colors[index % colors.length]}20; color: ${colors[index % colors.length]}">
-        ${(donor.name || 'ไ').charAt(0).toUpperCase()}
+        ${escapeHtml((donor.name || 'ไ').charAt(0).toUpperCase())}
       </div>
       <div class="donor-info">
-        <div class="donor-name">${donor.name || 'ไม่ประสงค์ออกนาม'}</div>
-        <div class="donor-time">${donor.date || ''}</div>
+        <div class="donor-name">${escapeHtml(donor.name || 'ไม่ประสงค์ออกนาม')}</div>
+        <div class="donor-time">${escapeHtml(donor.date || '')}</div>
       </div>
-      <div class="donor-amount">+฿${formatNumber(donor.amount)}</div>
+      <div class="donor-amount">${formatDonorAmountOrGift(donor)}</div>
     </div>
   `).join('');
     }
@@ -1068,12 +1095,18 @@
         </div>
       </td>
       <td>
-        <span style="color: ${d.BankColor}">${d.BankDisplayName || d.BankCode}</span>
+        ${String(d.PaymentMethod || '').toUpperCase() === 'GIFT'
+            ? '<span style="color: #E91E63; font-weight: 500;">🎁 มอบของขวัญ</span>'
+            : `<span style="color: ${d.BankColor}">${escapeHtml(d.BankDisplayName || d.BankCode)}</span>`}
       </td>
       <td>
-        ${d.SlipUrl ? `<button onclick="viewSlip('${d.SlipUrl}')" class="btn btn-sm btn-secondary">🖼️ ดูสลิป</button>` : '-'}
+        ${d.SlipUrl
+            ? `<button onclick="viewSlip('${d.SlipUrl}')" class="btn btn-sm btn-secondary">${String(d.PaymentMethod || '').toUpperCase() === 'GIFT' ? '🖼️ ดูรูปของขวัญ' : '🖼️ ดูสลิป'}</button>`
+            : '-'}
       </td>
-      <td><strong>฿${formatNumber(d.Amount)}</strong></td>
+      <td><strong>${String(d.PaymentMethod || '').toUpperCase() === 'GIFT'
+            ? formatDonorAmountOrGift(d)
+            : '฿' + formatNumber(d.Amount)}</strong></td>
       <td>
         <span class="status-badge ${d.Status}">
           ${getStatusText(d.Status)}
@@ -1658,28 +1691,36 @@
         if (!donation) return;
 
         // Translate details for modal display
+        const isGift = String(donation.PaymentMethod || '').toUpperCase() === 'GIFT';
         const phaseText = donation.DonationPhase === 'POST_EVENT' ? 'หลังจบกิจกรรม' : 'กิจกรรมหลัก';
         const contribText = donation.ContributionType === 'ADDITIONAL' ? 'สนับสนุนเพิ่มเติม' : 'บริจาคครั้งแรก';
         const attendanceText = donation.AttendanceType === 'PostEvent' ? '— (หลังจบกิจกรรม)' : (donation.AttendanceType || '-');
 
         Swal.fire({
-            title: 'รายละเอียดการบริจาค',
+            title: isGift ? 'รายละเอียดการมอบของขวัญ' : 'รายละเอียดการบริจาค',
             html: `
       <div style="text-align: left; font-family: 'Kanit', sans-serif;">
-        <p><strong>ชื่อผู้บริจาค:</strong> ${donation.DonorName || 'ไม่ประสงค์ออกนาม'}</p>
-        <p><strong>ตำแหน่ง:</strong> ${donation.Position || '-'}</p>
-        <p><strong>หน่วยงาน:</strong> ${donation.Organization || '-'}</p>
-        <p><strong>เบอร์โทร:</strong> ${donation.DonorPhone || '-'}</p>
-        <p><strong>เข้าร่วมกิจกรรม:</strong> ${attendanceText}</p>
+        <p><strong>ชื่อผู้บริจาค:</strong> ${escapeHtml(donation.DonorName || 'ไม่ประสงค์ออกนาม')}</p>
+        <p><strong>ตำแหน่ง:</strong> ${escapeHtml(donation.Position || '-')}</p>
+        <p><strong>หน่วยงาน:</strong> ${escapeHtml(donation.Organization || '-')}</p>
+        <p><strong>เบอร์โทร:</strong> ${escapeHtml(donation.DonorPhone || '-')}</p>
+        <p><strong>เข้าร่วมกิจกรรม:</strong> ${escapeHtml(attendanceText)}</p>
         <p><strong>ลักษณะการสนับสนุน:</strong> ${contribText}</p>
-        ${donation.ContributionType === 'ADDITIONAL' && donation.PreviousDonationReference ? `<p><strong>อ้างอิงรายการเดิม:</strong> ${donation.PreviousDonationReference}</p>` : ''}
+        ${donation.ContributionType === 'ADDITIONAL' && donation.PreviousDonationReference ? `<p><strong>อ้างอิงรายการเดิม:</strong> ${escapeHtml(donation.PreviousDonationReference)}</p>` : ''}
         <p><strong>ช่วงการบริจาค:</strong> ${phaseText}</p>
+        ${isGift ? `
+        <p><strong>ประเภท:</strong> <span style="color: #E91E63; font-weight: 600;">🎁 มอบของขวัญ</span></p>
+        <p><strong>รายละเอียดของขวัญ:</strong> ${escapeHtml(donation.GiftDescription || '-')}</p>
+        ${donation.GiftQuantity ? `<p><strong>จำนวนชิ้น / ชุด:</strong> ${escapeHtml(donation.GiftQuantity)}</p>` : ''}
+        <p><strong>วันที่บันทึก:</strong> ${escapeHtml(donation.TransferDateFormatted || '-')}</p>
+        ` : `
         <p><strong>จำนวนเงิน:</strong> ฿${formatNumber(donation.Amount)}</p>
-        <p><strong>ธนาคาร:</strong> ${donation.BankDisplayName || donation.BankCode}</p>
-        <p><strong>วันที่โอน:</strong> ${donation.TransferDateFormatted || '-'}</p>
+        <p><strong>ธนาคาร:</strong> ${escapeHtml(donation.BankDisplayName || donation.BankCode)}</p>
+        <p><strong>วันที่โอน:</strong> ${escapeHtml(donation.TransferDateFormatted || '-')}</p>
+        `}
         <p><strong>สถานะ:</strong> <span class="status-badge ${donation.Status}">${getStatusText(donation.Status)}</span></p>
-        ${donation.SlipUrl ? `<p><strong>สลิป:</strong> <button onclick="viewSlip('${donation.SlipUrl}')" class="btn btn-sm btn-secondary" style="margin-left: 5px;">🖼️ ดูสลิป</button></p>` : ''}
-        ${donation.Note ? `<p><strong>หมายเหตุ:</strong> ${donation.Note}</p>` : ''}
+        ${donation.SlipUrl ? `<p><strong>${isGift ? 'รูปของขวัญ' : 'สลิป'}:</strong> <button onclick="viewSlip('${donation.SlipUrl}')" class="btn btn-sm btn-secondary" style="margin-left: 5px;">${isGift ? '🖼️ ดูรูปของขวัญ' : '🖼️ ดูสลิป'}</button></p>` : ''}
+        ${donation.Note ? `<p><strong>หมายเหตุ:</strong> ${escapeHtml(donation.Note)}</p>` : ''}
       </div>
     `,
             confirmButtonText: 'ปิด'
@@ -1786,11 +1827,15 @@
         }
     }
 
-    async function saveBankAccount() {
+    async function saveBankAccount(ev) {
         const form = document.getElementById('bankAccountForm');
-        const btn = event?.target || document.querySelector('[onclick="saveBankAccount()"]');
+        const btn = ev?.currentTarget || document.querySelector('#bankAccountModal [onclick*="saveBankAccount"]');
         const formData = new FormData(form);
         const data = Object.fromEntries(formData.entries());
+
+        ['BankName', 'AccountNumber', 'AccountName', 'Branch', 'PromptPayId', 'QRCodeUrl'].forEach(key => {
+            if (typeof data[key] === 'string') data[key] = data[key].trim();
+        });
 
         if (data.QRCodeType === 'none') {
             data.QRCodeUrl = '';
@@ -2025,6 +2070,38 @@
         }
     }
 
+    function toggleSupportMode(mode) {
+        const isGift = mode === 'GIFT';
+        const slipSection = document.getElementById('slipUploadSection');
+        const transferSection = document.getElementById('transferDetailsSection');
+        const giftSection = document.getElementById('giftDetailsSection');
+        const giftDescInput = document.getElementById('giftDescriptionInput');
+        const submitBtn = document.getElementById('donationSubmitBtn');
+
+        if (slipSection) slipSection.style.display = isGift ? 'none' : '';
+        if (transferSection) {
+            transferSection.style.display = isGift ? 'none' : '';
+            transferSection.querySelectorAll('input, select').forEach(el => {
+                if (el.name === 'Amount' || el.id === 'transferDay' || el.id === 'transferMonth' || el.id === 'transferYear' || el.id === 'transferTime') {
+                    if (isGift) {
+                        el.removeAttribute('required');
+                    } else if (el.id !== '') {
+                        el.setAttribute('required', 'required');
+                    }
+                }
+            });
+        }
+        if (giftSection) giftSection.style.display = isGift ? '' : 'none';
+        if (giftDescInput) {
+            if (isGift) giftDescInput.setAttribute('required', 'required');
+            else giftDescInput.removeAttribute('required');
+        }
+        if (submitBtn) {
+            submitBtn.innerHTML = isGift ? '🎁 ยืนยันการแจ้งมอบของขวัญ' : '📤 ยืนยันการแจ้งโอน';
+        }
+    }
+    window.toggleSupportMode = toggleSupportMode;
+
     async function handleDonationSubmit(e) {
         e.preventDefault();
 
@@ -2032,13 +2109,26 @@
         const submitBtn = form.querySelector('button[type="submit"]');
         const formData = new FormData(form);
         const data = Object.fromEntries(formData.entries());
+        const isGift = String(data.SupportMode || 'TRANSFER').toUpperCase() === 'GIFT';
 
         // Validation based on status
         const isPostEvent = AppState.settings && AppState.settings.effectiveEventStatus === 'POST_EVENT';
 
-        if (!data.Amount || parseFloat(data.Amount) <= 0) {
-            showAlert('กรุณากรอกจำนวนเงิน', '', 'warning');
-            return;
+        if (isGift) {
+            data.GiftDescription = String(data.GiftDescription || '').trim();
+            data.GiftQuantity = String(data.GiftQuantity || '').trim();
+            if (!data.GiftDescription) {
+                showAlert('กรุณาระบุรายละเอียดของขวัญ/สิ่งของ', '', 'warning');
+                return;
+            }
+            data.PaymentMethod = 'GIFT';
+            data.Amount = 0;
+        } else {
+            data.PaymentMethod = 'TRANSFER';
+            if (!data.Amount || parseFloat(data.Amount) <= 0) {
+                showAlert('กรุณากรอกจำนวนเงิน', '', 'warning');
+                return;
+            }
         }
 
         if (!data.Position || !data.Position.trim()) {
@@ -2072,8 +2162,18 @@
         showLoading('กำลังบันทึกข้อมูล...');
 
         try {
-            // Upload file first if exists
-            if (AppState.uploadedFile) {
+            if (isGift) {
+                const giftFileInput = document.getElementById('giftFile');
+                const giftFile = giftFileInput?.files?.[0];
+                if (giftFile) {
+                    const base64 = await fileToBase64(giftFile);
+                    const uploadResult = await callApi('saveFileFromBase64', base64, giftFile.name, giftFile.type);
+                    if (uploadResult.success) {
+                        data.SlipFileId = uploadResult.fileId;
+                        data.SlipUrl = uploadResult.fileUrl;
+                    }
+                }
+            } else if (AppState.uploadedFile) {
                 const base64 = await fileToBase64(AppState.uploadedFile);
                 const uploadResult = await callApi('saveFileFromBase64', base64, AppState.uploadedFile.name, AppState.uploadedFile.type);
 
@@ -2089,13 +2189,16 @@
             if (response.success) {
                 await Swal.fire({
                     icon: 'success',
-                    title: 'ขอบคุณสำหรับการบริจาค!',
+                    title: isGift ? 'ขอบคุณสำหรับการมอบของขวัญ!' : 'ขอบคุณสำหรับการบริจาค!',
                     text: response.message,
                     confirmButtonText: 'ตกลง'
                 });
 
                 form.reset();
                 removeFile();
+                const giftFileInput = document.getElementById('giftFile');
+                if (giftFileInput) giftFileInput.value = '';
+                toggleSupportMode('TRANSFER');
                 const otherBankGroup = document.getElementById('otherBankGroup');
                 if (otherBankGroup) otherBankGroup.style.display = 'none';
                 document.querySelectorAll('.bank-option').forEach(opt => opt.classList.remove('selected'));
@@ -2184,20 +2287,158 @@
         container.innerHTML = displayDonors.map((donor, index) => `
             <div class="donor-item">
                 <div class="donor-avatar" style="background-color: ${colors[index % colors.length]}20; color: ${colors[index % colors.length]}">
-                    ${(donor.name || 'ไ').charAt(0).toUpperCase()}
+                    ${escapeHtml((donor.name || 'ไ').charAt(0).toUpperCase())}
                 </div>
                 <div class="donor-info">
-                    <div class="donor-name" title="${donor.name || 'ไม่ประสงค์ออกนาม'}">${donor.name || 'ไม่ประสงค์ออกนาม'}</div>
-                    <div class="donor-time">${donor.date || ''}</div>
+                    <div class="donor-name" title="${escapeHtml(donor.name || 'ไม่ประสงค์ออกนาม')}">${escapeHtml(donor.name || 'ไม่ประสงค์ออกนาม')}</div>
+                    <div class="donor-time">${escapeHtml(donor.date || '')}</div>
                 </div>
-                <div class="donor-amount">+฿${formatNumber(donor.amount)}</div>
+                <div class="donor-amount">${formatDonorAmountOrGift(donor)}</div>
             </div>
         `).join('');
+    }
+
+    // ===== ADMIN ONSITE DONATION MODAL =====
+    function openAdminOnsiteModal() {
+        const form = document.getElementById('adminOnsiteForm');
+        if (!form) return;
+        form.reset();
+
+        const now = new Date();
+        const yyyy = now.getFullYear();
+        const mm = String(now.getMonth() + 1).padStart(2, '0');
+        const dd = String(now.getDate()).padStart(2, '0');
+        const hh = String(now.getHours()).padStart(2, '0');
+        const mi = String(now.getMinutes()).padStart(2, '0');
+
+        const dateInput = form.querySelector('[name="TransferDate"]');
+        const timeInput = form.querySelector('[name="TransferTime"]');
+        if (dateInput) dateInput.value = `${yyyy}-${mm}-${dd}`;
+        if (timeInput) timeInput.value = `${hh}:${mi}`;
+
+        const attendanceGroup = document.getElementById('onsiteAttendanceGroup');
+        if (attendanceGroup) {
+            const isPostEvent = AppState.settings?.effectiveEventStatus === 'POST_EVENT';
+            const activityType = String(AppState.settings?.ActivityType || 'BOTH').toUpperCase();
+            attendanceGroup.style.display = (!isPostEvent && activityType === 'BOTH') ? '' : 'none';
+        }
+
+        toggleOnsiteSlipUpload();
+        openModal('adminOnsiteModal');
+    }
+
+    function toggleOnsiteSlipUpload() {
+        const form = document.getElementById('adminOnsiteForm');
+        if (!form) return;
+        const selected = form.querySelector('input[name="PaymentMethod"]:checked');
+        const method = selected ? selected.value : 'CASH';
+
+        const amountGroup = document.getElementById('onsiteAmountGroup');
+        const amountInput = document.getElementById('onsiteAmountInput');
+        const giftGroup = document.getElementById('onsiteGiftGroup');
+        const giftDescInput = document.getElementById('onsiteGiftDescriptionInput');
+        const slipGroup = document.getElementById('onsiteSlipGroup');
+        const slipLabel = document.getElementById('onsiteSlipLabel');
+
+        if (method === 'GIFT') {
+            if (amountGroup) amountGroup.style.display = 'none';
+            if (amountInput) amountInput.removeAttribute('required');
+            if (giftGroup) giftGroup.style.display = '';
+            if (giftDescInput) giftDescInput.setAttribute('required', 'required');
+            if (slipGroup) slipGroup.style.display = '';
+            if (slipLabel) slipLabel.textContent = 'แนบรูปของขวัญ (ถ้ามี)';
+        } else if (method === 'TRANSFER' || method === 'QR') {
+            if (amountGroup) amountGroup.style.display = '';
+            if (amountInput) amountInput.setAttribute('required', 'required');
+            if (giftGroup) giftGroup.style.display = 'none';
+            if (giftDescInput) giftDescInput.removeAttribute('required');
+            if (slipGroup) slipGroup.style.display = '';
+            if (slipLabel) slipLabel.textContent = 'แนบหลักฐานการรับเงิน (ถ้ามี)';
+        } else {
+            if (amountGroup) amountGroup.style.display = '';
+            if (amountInput) amountInput.setAttribute('required', 'required');
+            if (giftGroup) giftGroup.style.display = 'none';
+            if (giftDescInput) giftDescInput.removeAttribute('required');
+            if (slipGroup) slipGroup.style.display = 'none';
+        }
+    }
+
+    let isSubmittingOnsite = false;
+
+    async function submitAdminOnsiteDonation(event) {
+        if (event && typeof event.preventDefault === 'function') event.preventDefault();
+        if (isSubmittingOnsite) return;
+
+        const form = document.getElementById('adminOnsiteForm');
+        if (!form) return;
+
+        const submitBtn = form.querySelector('button[type="submit"]');
+        const formData = new FormData(form);
+        const data = Object.fromEntries(formData.entries());
+        const method = String(data.PaymentMethod || 'CASH').toUpperCase();
+        const isGift = method === 'GIFT';
+
+        data.DonorName = String(data.DonorName || '').trim();
+        if (!data.DonorName) {
+            showAlert('กรุณาระบุชื่อผู้บริจาค', '', 'warning');
+            return;
+        }
+        if (isGift) {
+            data.GiftDescription = String(data.GiftDescription || '').trim();
+            data.GiftQuantity = String(data.GiftQuantity || '').trim();
+            if (!data.GiftDescription) {
+                showAlert('กรุณาระบุรายละเอียดของขวัญ/สิ่งของ', '', 'warning');
+                return;
+            }
+            data.Amount = 0;
+        } else if (!data.Amount || parseFloat(data.Amount) <= 0) {
+            showAlert('กรุณาระบุจำนวนเงินบริจาค', '', 'warning');
+            return;
+        }
+
+        if (data.TransferDate && data.TransferTime) {
+            data.TransferDate = `${data.TransferDate}T${data.TransferTime}:00`;
+        }
+
+        isSubmittingOnsite = true;
+        setButtonLoading(submitBtn, true, '⏳ กำลังบันทึก...');
+        showLoading('กำลังบันทึกข้อมูล...');
+
+        try {
+            const fileInput = document.getElementById('onsiteSlipFile');
+            const file = fileInput?.files?.[0];
+            if (file && method !== 'CASH') {
+                const base64 = await fileToBase64(file);
+                const uploadResult = await callApi('saveFileFromBase64', base64, file.name, file.type);
+                if (uploadResult.success) {
+                    data.SlipFileId = uploadResult.fileId;
+                    data.SlipUrl = uploadResult.fileUrl;
+                }
+            }
+
+            const response = await callApi('createOnsiteDonation', data);
+            if (response && response.success) {
+                showToast(response.message || 'บันทึกบริจาคหน้างานเรียบร้อย', 'success');
+                closeModal('adminOnsiteModal');
+                await Promise.all([loadDashboardData(), loadDonations(), loadPublicData()]);
+            } else {
+                showAlert('ไม่สำเร็จ', response?.message || 'ไม่สามารถบันทึกได้', 'error');
+            }
+        } catch (error) {
+            showAlert('ข้อผิดพลาด', error.message, 'error');
+        } finally {
+            setButtonLoading(submitBtn, false);
+            hideLoading();
+            isSubmittingOnsite = false;
+        }
     }
 
     // Expose to window scope just in case
     window.openAllDonorsModal = openAllDonorsModal;
     window.renderAllDonorsList = renderAllDonorsList;
+    window.openAdminOnsiteModal = openAdminOnsiteModal;
+    window.toggleOnsiteSlipUpload = toggleOnsiteSlipUpload;
+    window.submitAdminOnsiteDonation = submitAdminOnsiteDonation;
 
     // ===== UTILITY FUNCTIONS =====
     function formatNumber(num) {

@@ -165,10 +165,9 @@
                         <div>
                             <div class="stat-label">ยอดเงินโครงการปัจจุบัน</div>
                             <div class="stat-value total-amount">฿0</div>
-                            <div class="stat-change positive">↑ +15% จากเมื่อวาน</div>
                         </div>
                     </div>
-                    <div class="stat-card" style="border: none; padding: 16px;">
+                    <div class="stat-card" id="targetStatCard" style="border: none; padding: 16px;">
                         <div class="stat-icon">🎯</div>
                         <div>
                             <div class="stat-label">เป้าหมายยอดเงิน</div>
@@ -187,7 +186,7 @@
                 </div>
 
                 <!-- Progress Bar -->
-                <div class="progress-container">
+                <div class="progress-container" id="projectProgressContainer">
                     <div class="d-flex justify-between mb-sm">
                         <span>ความคืบหน้าโครงการ</span>
                         <span class="progress-percent">0%</span>
@@ -267,8 +266,22 @@
                         <div class="card">
                             <form id="donationForm">
                                 <div id="donationFormStatusNotice" class="status-banner post-event" style="display: none; margin: 0 0 16px 0; width: 100%; font-size: 0.85rem; padding: 8px 12px;"></div>
+                                <!-- Support Mode Selector -->
+                                <div class="form-group mb-md" id="supportModeContainer">
+                                    <label class="form-label">รูปแบบการสนับสนุน <span class="required">*</span></label>
+                                    <div class="d-flex gap-lg mt-xs" style="flex-wrap: wrap;">
+                                        <label class="d-flex align-center gap-sm" style="cursor: pointer; min-height: 44px; padding-right: 16px;">
+                                            <input type="radio" name="SupportMode" value="TRANSFER" checked onchange="toggleSupportMode('TRANSFER')" style="width: 20px; height: 20px; accent-color: var(--primary-color);">
+                                            <span>💳 โอนเงิน</span>
+                                        </label>
+                                        <label class="d-flex align-center gap-sm" style="cursor: pointer; min-height: 44px; padding-right: 16px;">
+                                            <input type="radio" name="SupportMode" value="GIFT" onchange="toggleSupportMode('GIFT')" style="width: 20px; height: 20px; accent-color: var(--primary-color);">
+                                            <span>🎁 มอบของขวัญ (สิ่งของ)</span>
+                                        </label>
+                                    </div>
+                                </div>
                                 <!-- File Upload -->
-                                <div class="form-group">
+                                <div class="form-group" id="slipUploadSection">
                                     <div class="form-section-title">
                                         <span class="icon">🖼️</span>
                                         อัปโหลดสลิปการโอนเงิน <span class="required">*</span>
@@ -351,6 +364,7 @@
                                     </div>
                                 </div>
                                 <!-- Transfer Info -->
+                                <div id="transferDetailsSection">
                                 <div class="form-section-title mt-lg">
                                     <span class="icon">💳</span>
                                     รายละเอียดการโอน
@@ -403,10 +417,34 @@
                                         </div>
                                     </div>
                                 </div>
+                                </div>
+                                <!-- Gift Info -->
+                                <div id="giftDetailsSection" style="display: none;">
+                                    <div class="form-section-title mt-lg">
+                                        <span class="icon">🎁</span>
+                                        รายละเอียดของขวัญ / สิ่งของ
+                                    </div>
+                                    <div class="form-group">
+                                        <label class="form-label">รายละเอียดของขวัญ / สิ่งของ <span class="required">*</span></label>
+                                        <input type="text" class="form-control" name="GiftDescription" id="giftDescriptionInput"
+                                            placeholder="เช่น ตุ๊กตา, อุปกรณ์การเรียน, ขนม" maxlength="200">
+                                    </div>
+                                    <div class="settings-grid">
+                                        <div class="form-group">
+                                            <label class="form-label">จำนวนชิ้น / ชุด (ไม่บังคับ)</label>
+                                            <input type="text" class="form-control" name="GiftQuantity" id="giftQuantityInput"
+                                                placeholder="เช่น 2 กล่อง, 10 ชิ้น" maxlength="100">
+                                        </div>
+                                        <div class="form-group">
+                                            <label class="form-label">อัปโหลดรูปของขวัญ (ไม่บังคับ)</label>
+                                            <input type="file" id="giftFile" class="form-control" accept="image/jpeg,image/png" style="min-height: 44px;">
+                                        </div>
+                                    </div>
+                                </div>
                                 <input type="hidden" name="TransferDate" id="transferDateHidden">
 
                                 <!-- Submit -->
-                                <button type="submit" class="btn btn-accent btn-block btn-lg mt-lg">
+                                <button type="submit" id="donationSubmitBtn" class="btn btn-accent btn-block btn-lg mt-lg">
                                     📤 ยืนยันการแจ้งโอน
                                 </button>
 
@@ -1286,7 +1324,7 @@
         <div class="modal-footer">
             <div class="modal-actions">
                 <button class="btn btn-secondary" onclick="closeModal('bankAccountModal')">ยกเลิก</button>
-                <button class="btn btn-primary" onclick="saveBankAccount()">💾 บันทึก</button>
+                <button type="button" class="btn btn-primary" onclick="saveBankAccount(event)">💾 บันทึก</button>
             </div>
         </div>
     </div>
@@ -1416,9 +1454,9 @@
                         </div>
                     </div>
                     <div class="settings-grid mb-md">
-                        <div class="form-group">
+                        <div class="form-group" id="onsiteAmountGroup">
                             <label class="form-label">จำนวนเงิน (บาท) <span class="required">*</span></label>
-                            <input type="number" step="0.01" min="1" class="form-control" name="Amount" placeholder="0.00" required style="min-height: 44px;">
+                            <input type="number" step="0.01" min="1" class="form-control" name="Amount" id="onsiteAmountInput" placeholder="0.00" required style="min-height: 44px;">
                         </div>
                         <div class="form-group">
                             <label class="form-label">วันที่บริจาค <span class="required">*</span></label>
@@ -1444,6 +1482,20 @@
                                 <input type="radio" name="PaymentMethod" value="QR" onchange="toggleOnsiteSlipUpload()" style="width: 20px; height: 20px; accent-color: var(--primary-color);">
                                 <span>📱 QR (QR)</span>
                             </label>
+                            <label class="d-flex align-center gap-sm" style="cursor: pointer; min-height: 44px; padding-right: 16px;">
+                                <input type="radio" name="PaymentMethod" value="GIFT" onchange="toggleOnsiteSlipUpload()" style="width: 20px; height: 20px; accent-color: var(--primary-color);">
+                                <span>🎁 มอบของขวัญ (GIFT)</span>
+                            </label>
+                        </div>
+                    </div>
+                    <div class="settings-grid mb-md" id="onsiteGiftGroup" style="display: none;">
+                        <div class="form-group">
+                            <label class="form-label">รายละเอียดของขวัญ / สิ่งของ <span class="required">*</span></label>
+                            <input type="text" class="form-control" name="GiftDescription" id="onsiteGiftDescriptionInput" placeholder="เช่น ตุ๊กตา, อุปกรณ์การเรียน" maxlength="200" style="min-height: 44px;">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">จำนวนชิ้น / ชุด (ถ้ามี)</label>
+                            <input type="text" class="form-control" name="GiftQuantity" id="onsiteGiftQuantityInput" placeholder="เช่น 2 กล่อง, 10 ชิ้น" maxlength="100" style="min-height: 44px;">
                         </div>
                     </div>
                     <div class="form-group mb-md" id="onsiteAttendanceGroup" style="display: none;">
@@ -1460,7 +1512,7 @@
                         </div>
                     </div>
                     <div class="form-group mb-md" id="onsiteSlipGroup" style="display: none;">
-                        <label class="form-label">แนบหลักฐานการรับเงิน (ถ้ามี)</label>
+                        <label class="form-label" id="onsiteSlipLabel">แนบหลักฐานการรับเงิน (ถ้ามี)</label>
                         <input type="file" id="onsiteSlipFile" class="form-control" accept="image/jpeg,image/png" style="min-height: 44px;">
                     </div>
                 </div>
