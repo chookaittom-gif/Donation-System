@@ -495,7 +495,7 @@
                         <div class="project-card-stats">
                             <div class="project-card-amounts">
                                 <span class="project-card-total">${formatCurrency(totalAmount)}</span>
-                                ${targetAmount > 0 ? `<span class="project-card-target">เป้าหมาย ${formatCurrency(targetAmount)} (${progress}%)</span>` : ''}
+                                ${targetAmount > 0 ? `<span class="project-card-target">เป้าหมาย ${formatCurrency(targetAmount)} (${progress}%)</span>` : '<span class="project-card-target">รับบริจาคไม่จำกัดจำนวน</span>'}
                             </div>
                             ${targetAmount > 0 ? `
                                 <div class="progress-bar" style="height: 8px; margin-bottom: 6px;">
@@ -735,12 +735,22 @@
 
         const hasTarget = Number(stats.targetAmount) > 0;
         const targetStatCard = document.getElementById('targetStatCard');
-        if (targetStatCard) targetStatCard.style.display = hasTarget ? '' : 'none';
+        if (targetStatCard) targetStatCard.style.display = '';
+        const targetRemainingLine = document.getElementById('targetRemainingLine');
+        if (targetRemainingLine) targetRemainingLine.style.display = hasTarget ? '' : 'none';
         const progressContainer = document.getElementById('projectProgressContainer');
         if (progressContainer) progressContainer.style.display = hasTarget ? '' : 'none';
 
         document.querySelectorAll('.target-amount').forEach(el => {
-            el.textContent = formatCurrency(stats.targetAmount || 0);
+            if (hasTarget) {
+                el.textContent = formatCurrency(stats.targetAmount);
+                el.style.fontSize = '';
+                el.style.lineHeight = '';
+            } else {
+                el.textContent = 'รับบริจาคไม่จำกัดจำนวน';
+                el.style.fontSize = '1.15rem';
+                el.style.lineHeight = '1.35';
+            }
         });
 
         document.querySelectorAll('.total-donors').forEach(el => {
