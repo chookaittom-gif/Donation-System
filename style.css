@@ -1569,9 +1569,10 @@
   }
 
   .hero-image {
-    border-radius: var(--border-radius-xl);
-    overflow: hidden;
-    /* box-shadow: var(--shadow-lg); */
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    overflow: visible;
   }
 
   .hero-image img {
@@ -2971,61 +2972,65 @@ button, .btn, .bank-option, .nav-btn, .modal-actions button, input[type="button"
 /* ===== COVER FRAME (Portrait & Landscape Support) ===== */
 .cover-frame {
   position: relative;
-  width: 100%;
+  width: fit-content;
+  max-width: 100%;
+  margin-left: auto;
+  margin-right: auto;
   border-radius: var(--border-radius-xl, 16px);
   overflow: hidden;
-  background: #0f172a;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  background: transparent;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
 }
 
 .cover-frame .cover-blur-bg {
-  display: block; /* show blurred cover background */
-  position: absolute;
-  inset: -20px;
-  background-size: cover;
-  background-position: center;
-  filter: blur(24px) brightness(0.6);
-  transform: scale(1.1);
-  opacity: 0.85;
+  display: none;
 }
 
 .cover-frame img {
-  position: relative;
-  z-index: 1;
-  width: 100%;
+  display: block;
+  width: auto;
+  height: auto;
   max-width: 100%;
   object-fit: contain;
 }
 
 .hero-cover-frame {
-  max-height: 420px;
-  min-height: 220px;
+  max-height: 480px;
 }
 
 .hero-cover-frame img {
-  max-height: 420px;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 480px;
+  object-fit: contain;
 }
 
 .sidebar-cover-frame {
-  max-height: 280px;
-  min-height: 160px;
+  max-height: 360px;
   border-radius: var(--border-radius-lg, 12px);
   margin-bottom: 16px;
 }
 
 .sidebar-cover-frame img {
-  max-height: 280px;
+  max-height: 360px;
 }
 
 .preview-cover-frame {
-  max-height: 240px;
+  max-height: 280px;
   border-radius: 8px;
   margin-top: 12px;
   border: 1px solid #d8dee9;
+  box-shadow: none;
 }
 
 .preview-cover-frame img {
-  max-height: 240px;
+  max-height: 280px;
+}
+
+@media (max-width: 768px) {
+  .hero-cover-frame,
+  .hero-cover-frame img {
+    max-height: 420px;
+  }
 }
