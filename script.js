@@ -556,11 +556,13 @@
 
         // Render Footer Contact Info
         const contactPerson = project.contactPerson || '';
-        const contactPhone = project.contactPhone || '';
+        const contactPhone = String(project.contactPhone || '').trim();
+        const contactPhone2 = String(project.contactPhone2 || '').trim();
+        const phones = [contactPhone, contactPhone2].filter(Boolean);
         const contactEmail = project.contactEmail || '';
 
         document.querySelectorAll('.footerContactInfo').forEach(el => {
-            if (contactPerson || contactPhone || contactEmail) {
+            if (contactPerson || phones.length > 0 || contactEmail) {
                 el.style.display = 'block';
             } else {
                 el.style.display = 'none';
@@ -571,9 +573,12 @@
             el.textContent = contactPerson;
         });
 
-        document.querySelectorAll('.footerContactPhone').forEach(el => {
-            el.textContent = contactPhone;
-            el.href = `tel:${contactPhone}`;
+        document.querySelectorAll('.footerContactPhoneWrapper').forEach(el => {
+            el.style.display = phones.length > 0 ? '' : 'none';
+        });
+
+        document.querySelectorAll('.footerContactPhones').forEach(el => {
+            el.innerHTML = phones.map(p => `<a class="footerContactPhone" href="tel:${escapeHtml(p.replace(/\s+/g, ''))}" style="color: #FFC107; text-decoration: underline; font-weight: 500; min-height: 44px; display: inline-flex; align-items: center;">${escapeHtml(p)}</a>`).join(', ');
         });
 
         document.querySelectorAll('.footerContactEmail').forEach(el => {
@@ -1211,6 +1216,7 @@
         setInputValue('DriveFolderId', settings.DriveFolderId || '');
         setInputValue('ContactPerson', settings.ContactPerson || '');
         setInputValue('ContactPhone', settings.ContactPhone || '');
+        setInputValue('ContactPhone2', settings.ContactPhone2 || '');
         setInputValue('ContactEmail', settings.ContactEmail || '');
         setInputValue('ContactAttendanceType', settings.ContactAttendanceType || 'Onsite');
 
@@ -1275,6 +1281,7 @@
             AutoApproveAmount: getInputValue('AutoApproveAmount'),
             ContactPerson: getInputValue('ContactPerson'),
             ContactPhone: getInputValue('ContactPhone'),
+            ContactPhone2: getInputValue('ContactPhone2'),
             ContactEmail: getInputValue('ContactEmail'),
             ContactAttendanceType: getInputValue('ContactAttendanceType'),
             EventStatus: getInputValue('EventStatus'),

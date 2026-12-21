@@ -223,7 +223,7 @@
                 <strong style="color: #FFFFFF; font-size: 1.1rem;"><span class="footerContactPerson">-</span></strong>
               </div>
               <div style="color: rgba(255, 255, 255, 0.85);">
-                <span>โทร: <a class="footerContactPhone" href="#" style="color: #FFC107; text-decoration: underline; font-weight: 500; min-height: 44px; display: inline-flex; align-items: center;">-</a></span>
+                <span class="footerContactPhoneWrapper">โทร: <span class="footerContactPhones"></span></span>
                 <span class="footerContactEmailWrapper" style="margin-left: 20px;">อีเมล: <a class="footerContactEmail" href="#" style="color: #FFC107; text-decoration: underline; font-weight: 500; min-height: 44px; display: inline-flex; align-items: center;">-</a></span>
               </div>
             </div>
@@ -510,7 +510,7 @@
                 <strong style="color: #FFFFFF; font-size: 1.1rem;"><span class="footerContactPerson">-</span></strong>
               </div>
               <div style="color: rgba(255, 255, 255, 0.85);">
-                <span>โทร: <a class="footerContactPhone" href="#" style="color: #FFC107; text-decoration: underline; font-weight: 500; min-height: 44px; display: inline-flex; align-items: center;">-</a></span>
+                <span class="footerContactPhoneWrapper">โทร: <span class="footerContactPhones"></span></span>
                 <span class="footerContactEmailWrapper" style="margin-left: 20px;">อีเมล: <a class="footerContactEmail" href="#" style="color: #FFC107; text-decoration: underline; font-weight: 500; min-height: 44px; display: inline-flex; align-items: center;">-</a></span>
               </div>
             </div>
@@ -1118,6 +1118,12 @@
                                     <div class="form-group">
                                         <label class="form-label">เบอร์โทรศัพท์</label>
                                         <input type="tel" class="form-control" name="ContactPhone"
+                                            placeholder="0xx-xxx-xxxx">
+                                    </div>
+
+                                    <div class="form-group">
+                                        <label class="form-label">เบอร์โทรศัพท์ 2 (ไม่บังคับ)</label>
+                                        <input type="tel" class="form-control" name="ContactPhone2"
                                             placeholder="0xx-xxx-xxxx">
                                     </div>
 
