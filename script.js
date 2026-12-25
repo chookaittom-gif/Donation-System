@@ -438,7 +438,8 @@
     }
 
     function updateBackToProjectsVisibility() {
-        const showBack = Array.isArray(AppState.publicProjects) && AppState.publicProjects.length > 1;
+        const list = Array.isArray(AppState.publicProjects) ? AppState.publicProjects : [];
+        const showBack = list.length > 1 || (list.length === 1 && String(list[0]?.ProjectId || '').trim() !== String(AppState.currentProjectId || '').trim());
         document.querySelectorAll('.nav-back-projects-btn').forEach(btn => {
             btn.style.display = showBack ? '' : 'none';
         });
@@ -450,13 +451,13 @@
             const singleId = String(AppState.publicProjects[0].ProjectId).trim();
             AppState.currentProjectId = singleId;
             const donateHash = allowDonateHash && window.location.hash === '#donate' ? '#donate' : '';
-            history.replaceState({ projectId: singleId }, '', '/?project=' + encodeURIComponent(singleId) + donateHash);
             const found = await loadPublicData(singleId);
             if (found) {
                 navigateTo(donateHash ? 'donate' : 'public');
             }
             return;
         }
+        AppState.currentProjectId = null;
         navigateTo('projectList');
     }
 
@@ -488,11 +489,13 @@
         if (!grid) return;
 
         if (!projects || projects.length === 0) {
+            const isAdminRole = AppState.isAdmin && String(AppState.session?.role || '').toLowerCase() === 'admin';
             grid.innerHTML = `
                 <div class="empty-state" style="grid-column: 1 / -1;">
                     <div class="empty-icon">📭</div>
                     <div class="empty-title">ยังไม่มีโครงการที่เปิดแสดงสาธารณะ</div>
                     <div class="empty-text">กรุณาติดตามโครงการใหม่จากมหาวิทยาลัยสวนดุสิต ศูนย์การศึกษาลำปาง</div>
+                    ${isAdminRole ? '<button type="button" class="btn btn-primary" style="margin-top: 16px; min-height: 44px;" onclick="openAdminProjectsFromHome()">📁 จัดการโครงการ</button>' : ''}
                 </div>
             `;
             return;
@@ -586,6 +589,11 @@
         }
     }
 
+    function openAdminProjectsFromHome() {
+        AppState.currentAdminPage = 'projects';
+        window.location.hash = '#admin';
+    }
+
     async function loadPublicData(projectId) {
         const pid = projectId || AppState.currentProjectId;
         if (!pid) return false;
@@ -602,6 +610,7 @@
                 AppState.currentProjectId = data.project?.projectId || pid;
                 AppState.settings = data.project;
                 AppState.bankAccounts = data.bankAccounts || [];
+                updateBackToProjectsVisibility();
                 renderPublicPage(data);
                 if (AppState.isAdmin) {
                     updateAdminOnsiteButton();
@@ -922,6 +931,8 @@
                 bannerEl.style.display = '';
             }
         }
+
+        updateHiddenProjectNotice();
     }
 
     function setupDonationFormForStatus(status) {
@@ -1718,7 +1729,6 @@
     }
 
     async function navigateToPublicHome() {
-        window.location.hash = '';
         await navigateToProjectList();
     }
 
@@ -1743,7 +1753,7 @@
             if (urlProjectId) {
                 navigateTo('public');
             } else {
-                navigateTo('projectList');
+                await showProjectListOrSingle();
             }
         }
     }
@@ -1934,6 +1944,18 @@
         updatePublicNavAuthUI();
     }
 
+    function updateHiddenProjectNotice() {
+        const noticeEl = document.getElementById('hiddenProjectBanner');
+        if (!noticeEl) return;
+        const isHidden = !!(AppState.settings && (AppState.settings.IsPublic === false || String(AppState.settings.IsPublic).toLowerCase() === 'false'));
+        if (AppState.isAdmin && isHidden) {
+            noticeEl.textContent = '🙈 โครงการนี้ถูกซ่อนจากหน้าแรก — เข้าได้เฉพาะผู้มีลิงก์ตรง';
+            noticeEl.style.display = '';
+        } else {
+            noticeEl.style.display = 'none';
+        }
+    }
+
     function updatePublicNavAuthUI() {
         const loggedOutEls = [
             document.getElementById('navAuthLoggedOut'),
@@ -1950,11 +1972,15 @@
             loggedOutEls.forEach(el => { if (el) el.style.display = 'flex'; });
             loggedInEls.forEach(el => { if (el) el.style.display = 'none'; });
         }
+        updateHiddenProjectNotice();
+        if (AppState.currentPage === 'projectList' && Array.isArray(AppState.publicProjects) && AppState.publicProjects.length === 0) {
+            renderPublicProjectsGrid(AppState.publicProjects);
+        }
     }
 
     function logout() {
         showConfirm('ออกจากระบบ', 'คุณต้องการออกจากระบบใช่หรือไม่?', 'ออกจากระบบ', 'ยกเลิก')
-            .then((result) => {
+            .then(async (result) => {
                 if (result.isConfirmed) {
                     AppState.isAdmin = false;
                     AppState.session = null;
@@ -1984,13 +2010,13 @@
 
                     updatePublicNavAuthUI();
 
-                    window.location.hash = '';
                     const urlPid = getProjectIdFromUrl();
                     if (urlPid) {
+                        history.replaceState({}, '', window.location.pathname + window.location.search);
                         navigateTo('public');
                     } else {
-                        loadPublicProjects();
-                        navigateTo('projectList');
+                        history.replaceState({}, '', '/');
+                        await showProjectListOrSingle();
                     }
                     showToast('ออกจากระบบเรียบร้อย', 'success');
                 }
@@ -4035,6 +4061,7 @@
     window.loadPublicProjects = loadPublicProjects;
     window.openPublicProject = openPublicProject;
     window.navigateToProjectList = navigateToProjectList;
+    window.openAdminProjectsFromHome = openAdminProjectsFromHome;
     window.switchAdminProject = switchAdminProject;
     window.openAdminProject = openAdminProject;
     window.copyProjectLink = copyProjectLink;
