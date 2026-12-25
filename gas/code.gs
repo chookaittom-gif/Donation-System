@@ -714,7 +714,7 @@ function readAllProjectRecords() {
     ...CONFIG.DEFAULT_SETTINGS,
     ...legacy,
     ProjectId: 'PRJ-001',
-    IsPublic: true,
+    IsPublic: parseBooleanFlag(legacy.IsPublic, true),
     DisplayOrder: 1,
     CreatedAt: '',
     UpdatedAt: ''
@@ -1041,6 +1041,49 @@ function updateProject(projectId, data, session) {
       return { success: false, message: 'ไม่พบรหัสโครงการ' };
     }
 
+    const ss = getSheets();
+    const existingProjectSheet = ss.getSheetByName(CONFIG.SHEETS.PROJECTS);
+    if ((!existingProjectSheet || existingProjectSheet.getLastRow() <= 1) && pid === getDefaultProjectId()) {
+      const settingsSheet = getSheet(CONFIG.SHEETS.SETTINGS);
+      const settingsData = settingsSheet.getDataRange().getValues();
+      const keyRowMap = {};
+      settingsData.forEach((row, idx) => {
+        if (row[0]) keyRowMap[String(row[0]).trim()] = idx + 1;
+      });
+
+      const payload = data || {};
+      Object.keys(payload).forEach(key => {
+        if (key === 'ProjectId' || key === 'CreatedAt') return;
+        if (!CONFIG.PROJECT_HEADERS.includes(key)) return;
+        let value;
+        if (key === 'ContactPhone' || key === 'ContactPhone2') {
+          value = formatSheetTextValue(payload[key]);
+        } else if (key === 'IsPublic') {
+          value = parseBooleanFlag(payload[key], true);
+        } else if (key === 'DisplayOrder') {
+          const num = parseInt(payload[key], 10);
+          value = isNaN(num) ? 1 : num;
+        } else {
+          value = payload[key];
+        }
+        if (keyRowMap[key]) {
+          settingsSheet.getRange(keyRowMap[key], 2).setValue(value);
+        } else {
+          settingsSheet.appendRow([key, value]);
+          keyRowMap[key] = settingsSheet.getLastRow();
+        }
+      });
+
+      SpreadsheetApp.flush();
+      clearAppCache(pid);
+
+      return {
+        success: true,
+        project: getProjectById(pid),
+        message: 'อัปเดตข้อมูลโครงการเรียบร้อย'
+      };
+    }
+
     const sheet = getSheet(CONFIG.SHEETS.PROJECTS);
     const headers = ensureSheetHeaders(sheet, CONFIG.PROJECT_HEADERS);
     const values = sheet.getDataRange().getValues();
@@ -1228,7 +1271,7 @@ function migrateToMultiProject(session) {
         ProjectId: 'PRJ-001',
         ContactPhone: formatSheetTextValue(legacySettings.ContactPhone || ''),
         ContactPhone2: formatSheetTextValue(legacySettings.ContactPhone2 || ''),
-        IsPublic: true,
+        IsPublic: parseBooleanFlag(legacySettings.IsPublic, true),
         DisplayOrder: 1,
         CreatedAt: now,
         UpdatedAt: now

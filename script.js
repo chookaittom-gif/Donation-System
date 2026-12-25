@@ -1703,18 +1703,7 @@
 
     async function navigateToPublicHome() {
         window.location.hash = '';
-        if (AppState.currentProjectId) {
-            history.pushState({ projectId: AppState.currentProjectId }, '', '/?project=' + encodeURIComponent(AppState.currentProjectId));
-            showLoading('กำลังโหลดหน้าโครงการ...');
-            try {
-                const found = await loadPublicData(AppState.currentProjectId);
-                if (found) navigateTo('public');
-            } finally {
-                hideLoading();
-            }
-        } else {
-            await navigateToProjectList();
-        }
+        await navigateToProjectList();
     }
 
     async function handleHashChange() {
