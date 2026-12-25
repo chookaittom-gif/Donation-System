@@ -24,7 +24,7 @@ const CONFIG = {
     'AutoApproveEnabled', 'AutoApproveWithSlip', 'AutoApproveReturning',
     'AutoApproveAll', 'AutoApproveAmount', 'EventStatus',
     'AutoUpdateEventStatus', 'ActivityType', 'DonationChannelOnline',
-    'DonationChannelOnsite', 'IsPublic', 'DisplayOrder', 'CreatedAt', 'UpdatedAt'
+    'DonationChannelOnsite', 'GiftDonationEnabled', 'IsPublic', 'DisplayOrder', 'CreatedAt', 'UpdatedAt'
   ],
   DEFAULT_SETTINGS: {
     ProjectName: 'โครงการบริจาค',
@@ -54,7 +54,8 @@ const CONFIG = {
     AutoUpdateEventStatus: 'false',
     ActivityType: 'BOTH',
     DonationChannelOnline: 'true',
-    DonationChannelOnsite: 'true'
+    DonationChannelOnsite: 'true',
+    GiftDonationEnabled: 'true'
   },
   DONATION_HEADERS: [
     'ID', 'Timestamp', 'DonorName', 'DonorPhone', 'Amount',
@@ -686,6 +687,7 @@ function normalizeProjectRow(headers, row) {
   if (isNaN(obj.DisplayOrder)) obj.DisplayOrder = 999;
   obj.DonationChannelOnline = obj.DonationChannelOnline !== '' ? String(obj.DonationChannelOnline) : 'true';
   obj.DonationChannelOnsite = obj.DonationChannelOnsite !== '' ? String(obj.DonationChannelOnsite) : 'true';
+  obj.GiftDonationEnabled = obj.GiftDonationEnabled !== '' ? String(obj.GiftDonationEnabled) : 'true';
   obj.ActivityType = obj.ActivityType || 'BOTH';
   obj.EventStatus = obj.EventStatus || 'OPEN';
   return obj;
@@ -867,6 +869,7 @@ function getPublicProjects() {
         ActivityType: p.ActivityType || 'BOTH',
         DonationChannelOnline: String(p.DonationChannelOnline !== '' ? p.DonationChannelOnline : 'true'),
         DonationChannelOnsite: String(p.DonationChannelOnsite !== '' ? p.DonationChannelOnsite : 'true'),
+        GiftDonationEnabled: String(p.GiftDonationEnabled !== '' ? p.GiftDonationEnabled : 'true'),
         IsPublic: p.IsPublic !== false,
         DisplayOrder: p.DisplayOrder || 999,
         effectiveEventStatus: summary.effectiveEventStatus,
@@ -958,15 +961,24 @@ function getProjects(session) {
  */
 function createProject(data, session) {
   requirePermission(session, 'projects.manage');
+  const payload = data || {};
+  const projectName = String(payload.ProjectName || '').trim();
+  if (!projectName) {
+    return { success: false, message: 'กรุณาระบุชื่อโครงการ' };
+  }
+
+  // Auto-migrate legacy single-project data to PRJ-001 before creating a new project
+  const existingProjSheet = getSheets().getSheetByName(CONFIG.SHEETS.PROJECTS);
+  if (!existingProjSheet || existingProjSheet.getLastRow() <= 1) {
+    const migRes = migrateToMultiProject(session);
+    if (!migRes || !migRes.success) {
+      return { success: false, message: 'ไม่สามารถย้ายข้อมูลโครงการเดิมก่อนสร้างโครงการใหม่ได้: ' + (migRes && migRes.message ? migRes.message : '') };
+    }
+  }
+
   const lock = LockService.getScriptLock();
   try {
     lock.waitLock(10000);
-
-    const payload = data || {};
-    const projectName = String(payload.ProjectName || '').trim();
-    if (!projectName) {
-      return { success: false, message: 'กรุณาระบุชื่อโครงการ' };
-    }
 
     const sheet = getSheet(CONFIG.SHEETS.PROJECTS);
     const headers = ensureSheetHeaders(sheet, CONFIG.PROJECT_HEADERS);
@@ -1002,6 +1014,7 @@ function createProject(data, session) {
       ActivityType: String(payload.ActivityType || 'BOTH').toUpperCase(),
       DonationChannelOnline: payload.DonationChannelOnline !== undefined ? String(payload.DonationChannelOnline) : 'true',
       DonationChannelOnsite: payload.DonationChannelOnsite !== undefined ? String(payload.DonationChannelOnsite) : 'true',
+      GiftDonationEnabled: payload.GiftDonationEnabled !== undefined ? String(payload.GiftDonationEnabled) : 'false',
       IsPublic: parseBooleanFlag(payload.IsPublic, true),
       DisplayOrder: payload.DisplayOrder !== undefined && payload.DisplayOrder !== '' ? (parseInt(payload.DisplayOrder, 10) || (maxOrder + 1)) : (maxOrder + 1),
       CreatedAt: now,
@@ -1871,6 +1884,9 @@ function createDonation(data) {
     const giftQuantity = isGift ? String(data.GiftQuantity || '').trim() : '';
     
     if (isGift) {
+      if (settings.GiftDonationEnabled !== undefined && String(settings.GiftDonationEnabled) === 'false') {
+        throw new Error('ขออภัย โครงการนี้ไม่ได้เปิดรับมอบของขวัญ');
+      }
       if (!giftDescription) {
         throw new Error('กรุณาระบุรายละเอียดของขวัญ/สิ่งของ');
       }
@@ -2102,6 +2118,9 @@ function createOnsiteDonation(data, session) {
       throw new Error('กรุณาระบุชื่อผู้บริจาค');
     }
     if (isGift) {
+      if (settings.GiftDonationEnabled !== undefined && String(settings.GiftDonationEnabled) === 'false') {
+        throw new Error('ขออภัย โครงการนี้ไม่ได้เปิดรับมอบของขวัญ');
+      }
       if (!giftDescription) {
         throw new Error('กรุณาระบุรายละเอียดของขวัญ/สิ่งของ');
       }
@@ -3565,6 +3584,7 @@ function getPublicProjectInfo(projectId) {
         ActivityType: settings.ActivityType || 'BOTH',
         DonationChannelOnline: settings.DonationChannelOnline !== undefined ? String(settings.DonationChannelOnline) : 'true',
         DonationChannelOnsite: settings.DonationChannelOnsite !== undefined ? String(settings.DonationChannelOnsite) : 'true',
+        GiftDonationEnabled: settings.GiftDonationEnabled !== undefined ? String(settings.GiftDonationEnabled) : 'true',
         IsPublic: parseBooleanFlag(settings.IsPublic, true)
       },
       stats: {

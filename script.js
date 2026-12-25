@@ -414,6 +414,10 @@
         return !(settings && String(settings.DonationChannelOnline) === 'false');
     }
 
+    function isGiftDonationEnabled(settings) {
+        return !(settings && String(settings.GiftDonationEnabled) === 'false');
+    }
+
     function updateAdminOnsiteButton() {
         const btn = document.getElementById('btnAdminOnsiteDonation');
         if (!btn) return;
@@ -934,6 +938,16 @@
         const prevRefContainer = document.getElementById('previousReferenceContainer');
         const prevRefInput = document.querySelector('input[name="PreviousDonationReference"]');
         const noticeEl = document.getElementById('donationFormStatusNotice');
+        const supportModeContainer = document.getElementById('supportModeContainer');
+        const giftEnabled = isGiftDonationEnabled(AppState.settings);
+        if (supportModeContainer) {
+            supportModeContainer.style.display = giftEnabled ? '' : 'none';
+        }
+        if (!giftEnabled) {
+            const transferRadio = document.querySelector('input[name="SupportMode"][value="TRANSFER"]');
+            if (transferRadio) transferRadio.checked = true;
+            toggleSupportMode('TRANSFER');
+        }
         
         if (noticeEl) {
             if (status === 'POST_EVENT') {
@@ -1542,6 +1556,7 @@
         setInputValue('ActivityType', settings.ActivityType || 'BOTH');
         setCheckboxValue('DonationChannelOnline', settings.DonationChannelOnline === undefined || settings.DonationChannelOnline === null || settings.DonationChannelOnline === '' ? true : toBoolean(settings.DonationChannelOnline));
         setCheckboxValue('DonationChannelOnsite', settings.DonationChannelOnsite === undefined || settings.DonationChannelOnsite === null || settings.DonationChannelOnsite === '' ? true : toBoolean(settings.DonationChannelOnsite));
+        setCheckboxValue('GiftDonationEnabled', settings.GiftDonationEnabled === undefined || settings.GiftDonationEnabled === null || settings.GiftDonationEnabled === '' ? true : toBoolean(settings.GiftDonationEnabled));
 
         // Render project cover preview
         const coverUrl = settings.ProjectCoverUrl || '';
@@ -1603,7 +1618,8 @@
             AutoUpdateEventStatus: getCheckboxValue('AutoUpdateEventStatus'),
             ActivityType: getInputValue('ActivityType') || 'BOTH',
             DonationChannelOnline: getCheckboxValue('DonationChannelOnline'),
-            DonationChannelOnsite: getCheckboxValue('DonationChannelOnsite')
+            DonationChannelOnsite: getCheckboxValue('DonationChannelOnsite'),
+            GiftDonationEnabled: getCheckboxValue('GiftDonationEnabled')
         };
     }
 
@@ -2474,7 +2490,7 @@
     }
 
     function toggleSupportMode(mode) {
-        const isGift = mode === 'GIFT';
+        const isGift = mode === 'GIFT' && isGiftDonationEnabled(AppState.settings);
         const slipSection = document.getElementById('slipUploadSection');
         const transferSection = document.getElementById('transferDetailsSection');
         const giftSection = document.getElementById('giftDetailsSection');
@@ -2735,6 +2751,17 @@
             const isPostEvent = AppState.settings?.effectiveEventStatus === 'POST_EVENT';
             const activityType = String(AppState.settings?.ActivityType || 'BOTH').toUpperCase();
             attendanceGroup.style.display = (!isPostEvent && activityType === 'BOTH') ? '' : 'none';
+        }
+
+        const giftOption = document.getElementById('onsiteGiftMethodOption');
+        const giftEnabled = isGiftDonationEnabled(AppState.settings);
+        if (giftOption) giftOption.style.display = giftEnabled ? '' : 'none';
+        if (!giftEnabled) {
+            const giftRadio = form.querySelector('input[name="PaymentMethod"][value="GIFT"]');
+            if (giftRadio && giftRadio.checked) {
+                const cashRadio = form.querySelector('input[name="PaymentMethod"][value="CASH"]');
+                if (cashRadio) cashRadio.checked = true;
+            }
         }
 
         toggleOnsiteSlipUpload();
@@ -3840,6 +3867,7 @@
         document.getElementById('projectFormId').value = '';
         document.getElementById('projectFormChannelOnline').checked = true;
         document.getElementById('projectFormChannelOnsite').checked = true;
+        document.getElementById('projectFormGiftEnabled').checked = false;
         document.getElementById('projectFormIsPublic').checked = true;
 
         const formatDateVal = (val) => {
@@ -3870,6 +3898,7 @@
                 document.getElementById('projectFormDriveFolderId').value = proj.DriveFolderId || '';
                 document.getElementById('projectFormChannelOnline').checked = String(proj.DonationChannelOnline) !== 'false';
                 document.getElementById('projectFormChannelOnsite').checked = String(proj.DonationChannelOnsite) !== 'false';
+                document.getElementById('projectFormGiftEnabled').checked = String(proj.GiftDonationEnabled) !== 'false';
                 document.getElementById('projectFormIsPublic').checked = !(proj.IsPublic === false || String(proj.IsPublic).toLowerCase() === 'false');
             }
         } else {
@@ -3905,6 +3934,7 @@
             DriveFolderId: (document.getElementById('projectFormDriveFolderId')?.value || '').trim(),
             DonationChannelOnline: document.getElementById('projectFormChannelOnline')?.checked ? 'true' : 'false',
             DonationChannelOnsite: document.getElementById('projectFormChannelOnsite')?.checked ? 'true' : 'false',
+            GiftDonationEnabled: document.getElementById('projectFormGiftEnabled')?.checked ? 'true' : 'false',
             IsPublic: document.getElementById('projectFormIsPublic')?.checked !== false
         };
 

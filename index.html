@@ -1183,6 +1183,11 @@
                                                 <span class="toggle-switch"></span>
                                                 <span>Onsite (หน้างานโดย Admin)</span>
                                             </label>
+                                            <label class="toggle-label" style="min-height: 44px; padding-right: 16px;">
+                                                <input type="checkbox" name="GiftDonationEnabled" class="toggle-input" checked>
+                                                <span class="toggle-switch"></span>
+                                                <span>🎁 เปิดรับมอบของขวัญ (สิ่งของ)</span>
+                                            </label>
                                         </div>
                                     </div>
                                 </div>
@@ -1596,7 +1601,7 @@
                                 <input type="radio" name="PaymentMethod" value="QR" onchange="toggleOnsiteSlipUpload()" style="width: 20px; height: 20px; accent-color: var(--primary-color);">
                                 <span>📱 QR (QR)</span>
                             </label>
-                            <label class="d-flex align-center gap-sm" style="cursor: pointer; min-height: 44px; padding-right: 16px;">
+                            <label id="onsiteGiftMethodOption" class="d-flex align-center gap-sm" style="cursor: pointer; min-height: 44px; padding-right: 16px;">
                                 <input type="radio" name="PaymentMethod" value="GIFT" onchange="toggleOnsiteSlipUpload()" style="width: 20px; height: 20px; accent-color: var(--primary-color);">
                                 <span>🎁 มอบของขวัญ (GIFT)</span>
                             </label>
@@ -1723,6 +1728,11 @@
                             <input type="checkbox" name="DonationChannelOnsite" id="projectFormChannelOnsite" class="toggle-input" checked>
                             <span class="toggle-switch"></span>
                             <span>Onsite (หน้างาน)</span>
+                        </label>
+                        <label class="toggle-label" style="min-height: 44px; padding-right: 12px;">
+                            <input type="checkbox" name="GiftDonationEnabled" id="projectFormGiftEnabled" class="toggle-input">
+                            <span class="toggle-switch"></span>
+                            <span>🎁 เปิดรับมอบของขวัญ (สิ่งของ)</span>
                         </label>
                         <label class="toggle-label" style="min-height: 44px; padding-right: 12px;">
                             <input type="checkbox" name="IsPublic" id="projectFormIsPublic" class="toggle-input" checked>
